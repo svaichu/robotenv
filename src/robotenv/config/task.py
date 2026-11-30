@@ -15,7 +15,7 @@ from typing import Any, Mapping
 from .._canon import as_float, as_int, as_vector, check_keys, within
 from .._pretty import kv
 from ..errors import ConfigError
-from .mount import MobileMount, Mount, check_mount, mount_from_dict
+from .mount import MobileMount, Mount, MultiMount, check_mount, mount_from_dict
 from .providers import get_task_provider, known_task_ids, list_task_providers
 
 
@@ -90,7 +90,7 @@ class TaskConfig:
     max_episode_steps: int
     success_tolerance: float | None
     target_region: TargetRegion | None
-    mount: Mount | MobileMount
+    mount: Mount | MobileMount | MultiMount
 
     def __post_init__(self):
         provider = getattr(self.params, "provider", None)
@@ -104,7 +104,7 @@ class TaskConfig:
         params_cls = _params_class(provider, name, "params", "params.name")
         if not isinstance(self.params, params_cls):
             raise ConfigError("params", f"task {self.id!r} requires {params_cls.__name__}")
-        check_mount(self.mount)
+        check_mount(self.mount, allow_multi=True)
         max_episode_steps = as_int(self.max_episode_steps, "max_episode_steps")
         if max_episode_steps < 1:
             raise ConfigError("max_episode_steps", "must be >= 1")

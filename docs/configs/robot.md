@@ -240,6 +240,47 @@ unregister_robot_provider("demo")                                           # th
 assert error_of(lambda: ExternalRobot.from_dict(panda_like.to_dict())).path == "provider"
 ```
 
+## `MultiRobot`: several robots in one environment
+
+`MultiRobot` holds two or more robots under names: a mobile robot and a stationary arm, two arms, and so on. Each member is a `ParametricArm` or an
+`ExternalRobot`; a `MultiRobot` does not nest. Like its members it is frozen, validated, hashable and has no pose.
+
+```python
+from robotenv.config import BaseEnvConfig, MobileMount, Mount, MultiMount, MultiRobot, Pose, world_mounts
+
+register_robot_provider("demo", stand_in, replace=True)   # the stand-in provider again (the config side only needs the name)
+rover = ExternalRobot(
+    provider="demo", name="rover", entry="rover.xml", source="abc",
+    joints=(ExternalJoint("wheel_l", None, 5.0), ExternalJoint("wheel_r", None, 5.0)), home_qpos=(0.0, 0.0),
+    home_root=Pose((0.0, 0.0, 0.1), (1.0, 0.0, 0.0, 0.0)),    # a floating base: the rover is mobile
+    keyframe=None, end_effector=None, actuator_kind="position",
+)
+station = MultiRobot({"base": rover, "arm": chain(n=3, axes="zyy", total_length=0.9, total_mass=3.0, radius=0.03, damping=0.5,
+                                                  armature=0.01, frictionloss=0.0, effort_limit=50.0, range=(-2.5, 2.5))})
+assert station.names == ("base", "arm") and station.n == 2 + 3
+assert station.joint_slices == {"base": slice(0, 2), "arm": slice(2, 5)}   # where each member sits in the joint vector
+assert robot_from_dict(station.to_dict()) == station
+```
+
+- **Names** are identifiers and unique; the engine uses them as the prefix of a member's bodies, joints and actuators.
+- **Order is identity.** It is the order of the concatenated joints (`n` is their sum, so per-joint `control.gains` read member by member) and of the hash. The hash covers the
+  names and the member hashes; `label` is left out.
+- **Where each member stands** is `TaskConfig.mount`, which is a `MultiMount` with one mount per name: `Mount` for a fixed-base member, `MobileMount` for a floating-base one.
+  The builder fills in `snapped(robot)` (every member on the scene's mount frame, so they overlap) until you write the mounts.
+- **The first member is the primary one**: target regions and `world_mount(cfg)` follow its mount. `world_mounts(cfg)` gives every member's base in the world.
+- **Gains.** `NativeGains` needs every member to be an `ExternalRobot` (a `ParametricArm` has no actuators of its own) and a mode that fits all their actuators; the builder picks
+  `NativeGains` by default only then.
+
+```python
+cfg = BaseEnvConfig().robot(station).task(mount=MultiMount({"base": MobileMount((-1.0, 0.0)), "arm": Mount(Pose((0.5, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0)))})).resolve()
+poses = world_mounts(cfg)
+assert list(poses) == ["base", "arm"] and poses["arm"].pos == (0.5, 0.0, 0.0)
+assert cfg.robot.config_hash == station.config_hash
+unregister_robot_provider("demo")
+```
+
+A `MultiRobot` is config only for now: the simulators reject it at `make_env` ("does not support robot kind 'multi'") until the engine side is written.
+
 ## What the CPU MuJoCo simulator builds from it
 
 The names are stable, so tasks and your own code can look things up: bodies `base` (at the mount), `link_{i}`; hinges `joint_{i}`; capsule geoms `geom_{i}`; actuators

@@ -44,7 +44,7 @@ class Simulator(Protocol):
 
 
 def _robot_kind(robot: Any) -> str:
-    kinds = {"ParametricArm": "parametric", "ExternalRobot": "external"}
+    kinds = {"ParametricArm": "parametric", "ExternalRobot": "external", "MultiRobot": "multi"}
     return kinds.get(type(robot).__name__, type(robot).__name__)
 
 

@@ -9,7 +9,7 @@ from .._canon import HASH_DISPLAY_LENGTH, canonical_json, check_keys, sha256_hex
 from .._pretty import indent, pre_html
 from .control import NATIVE_MODES, ControlConfig, NativeGains
 from ..errors import ConfigError
-from ..robot import ExternalRobot, ParametricArm, robot_from_dict
+from ..robot import ExternalRobot, MultiRobot, ParametricArm, robot_from_dict
 from .mount import check_mount_fits_robot
 from .sim import SimConfig
 from .task import TaskConfig
@@ -17,14 +17,14 @@ from .task import TaskConfig
 
 @dataclass(frozen=True, slots=True)
 class EnvConfig:
-    robot: ParametricArm | ExternalRobot
+    robot: ParametricArm | ExternalRobot | MultiRobot
     control: ControlConfig
     task: TaskConfig
     sim: SimConfig
 
     def __post_init__(self):
         for name, cls in (
-            ("robot", (ParametricArm, ExternalRobot)),
+            ("robot", (ParametricArm, ExternalRobot, MultiRobot)),
             ("control", ControlConfig),
             ("task", TaskConfig),
             ("sim", SimConfig),
@@ -43,11 +43,18 @@ class EnvConfig:
 
     def _check_gains_against_robot(self) -> None:
         gains = self.control.gains
-        if isinstance(self.robot, ExternalRobot):
+        if isinstance(self.robot, MultiRobot):
+            for name, member in self.robot.members:
+                self._check_gains_against_member(gains, member, f"robot {name!r}", f"control.gains (member {name!r})")
+        else:
+            self._check_gains_against_member(gains, self.robot, "the model", "control.gains")
+
+    def _check_gains_against_member(self, gains, robot, who: str, gains_path: str) -> None:
+        if isinstance(robot, ExternalRobot):
             # FixedGains and InertiaScaledGains replace the model's actuators with ours, so any mode fits; NativeGains
             # drives the model's own actuators, so the mode must fit their kind.
             if isinstance(gains, NativeGains):
-                fits = NATIVE_MODES[self.robot.actuator_kind]
+                fits = NATIVE_MODES[robot.actuator_kind]
                 if self.control.mode not in fits:
                     hint = (
                         f"the modes that fit are {list(fits)}" if fits else
@@ -55,10 +62,10 @@ class EnvConfig:
                     )
                     raise ConfigError(
                         "control.mode",
-                        f"mode {self.control.mode!r} does not fit the model's {self.robot.actuator_kind!r} actuators; {hint}",
+                        f"mode {self.control.mode!r} does not fit {who}'s {robot.actuator_kind!r} actuators; {hint}",
                     )
         elif isinstance(gains, NativeGains):
-            raise ConfigError("control.gains", "NativeGains drives a model's own actuators: it needs an ExternalRobot")
+            raise ConfigError(gains_path, "NativeGains drives a model's own actuators: it needs an ExternalRobot")
 
     # --- printing ------------------------------------------------------------------
 
