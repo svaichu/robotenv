@@ -20,6 +20,12 @@ resolution-markers = [
     "python_full_version < '3.10.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 
+[manifest]
+members = [
+    "robotdesigner",
+    "robotenv",
+]
+
 [[package]]
 name = "absl-py"
 version = "2.5.1"
@@ -3738,9 +3744,9 @@ wheels = [
 ]
 
 [[package]]
-name = "robotenv"
-version = "0.2.3"
-source = { editable = "." }
+name = "robotdesigner"
+version = "0.1.0"
+source = { editable = "packages/robotdesigner" }
 dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
@@ -3750,10 +3756,43 @@ dependencies = [
 [package.optional-dependencies]
 dev = [
     { name = "pytest" },
+]
+mujoco = [
+    { name = "mujoco" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "mujoco", marker = "extra == 'mujoco'", specifier = ">=3.13" },
+    { name = "numpy", specifier = ">=1.26" },
+    { name = "pytest", marker = "extra == 'dev'" },
+]
+provides-extras = ["mujoco", "dev"]
+
+[[package]]
+name = "robotenv"
+version = "0.2.3"
+source = { editable = "." }
+dependencies = [
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "robotdesigner" },
+]
+
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
     { name = "pyyaml" },
     { name = "ruff" },
 ]
 env = [
+    { name = "mujoco" },
+    { name = "tensordict" },
+    { name = "torch" },
+    { name = "torchrl" },
+]
+grx = [
     { name = "mujoco" },
     { name = "tensordict" },
     { name = "torch" },
@@ -3795,6 +3834,13 @@ warp = [
     { name = "torchrl" },
     { name = "warp-lang" },
 ]
+workbenchmark = [
+    { name = "mujoco" },
+    { name = "pyyaml" },
+    { name = "tensordict" },
+    { name = "torch" },
+    { name = "torchrl" },
+]
 yaml = [
     { name = "pyyaml" },
 ]
@@ -3811,19 +3857,23 @@ requires-dist = [
     { name = "pillow", marker = "extra == 'viz'" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pyyaml", marker = "extra == 'dev'" },
+    { name = "pyyaml", marker = "extra == 'workbenchmark'" },
     { name = "pyyaml", marker = "extra == 'yaml'" },
     { name = "robosuite", marker = "extra == 'robosuite'", specifier = ">=1.5,<1.6" },
+    { name = "robotdesigner", editable = "packages/robotdesigner" },
+    { name = "robotenv", extras = ["env"], marker = "extra == 'grx'" },
     { name = "robotenv", extras = ["env"], marker = "extra == 'maniskill'" },
     { name = "robotenv", extras = ["env"], marker = "extra == 'menagerie'" },
     { name = "robotenv", extras = ["env"], marker = "extra == 'robosuite'" },
     { name = "robotenv", extras = ["env"], marker = "extra == 'warp'" },
+    { name = "robotenv", extras = ["env"], marker = "extra == 'workbenchmark'" },
     { name = "ruff", marker = "extra == 'dev'" },
     { name = "tensordict", marker = "extra == 'env'", specifier = ">=0.14.3,<0.15" },
     { name = "torch", marker = "extra == 'env'", specifier = ">=2.7" },
     { name = "torchrl", marker = "extra == 'env'", specifier = ">=0.14.1,<0.15" },
     { name = "warp-lang", marker = "extra == 'warp'", specifier = ">=1.15" },
 ]
-provides-extras = ["env", "warp", "robosuite", "menagerie", "maniskill", "yaml", "viz", "dev"]
+provides-extras = ["env", "warp", "robosuite", "menagerie", "maniskill", "grx", "workbenchmark", "yaml", "viz", "dev"]
 
 [[package]]
 name = "ruff"
