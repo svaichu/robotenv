@@ -51,6 +51,7 @@ assert (env_cfg.robot.config_hash, env_cfg.env_hash) == (cfg.resolve().robot.con
 |---|---|
 | [`empty/idle`](tasks/empty.md) | the one task the package names |
 | [robosuite scenes](tasks/robosuite.md) | robosuite arenas and objects as tasks, which environments work |
+| [Workbenchmark assembly](tasks/workbenchmark.md) | the Workbenchmark LEGO benchmark's scene, products and scoring as tasks |
 | [Writing a task provider](tasks/writing-a-provider.md) | bring your own tasks, end to end |
 
 ## Robots from a library
