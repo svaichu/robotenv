@@ -105,3 +105,16 @@ def test_make_env_builds_and_steps_the_reduced_robot():
     td = env.rollout(5)
     assert td["action"].shape == (2, 5, 2)
     assert all(np.isfinite(v.numpy()).all() for v in td["next"].values(True, True) if v.dtype.is_floating_point)
+
+
+def test_cameras_are_kept_unless_their_link_is_removed():
+    from dataclasses import replace
+
+    from robotenv.config import CameraMount, Pose
+
+    on_l2 = CameraMount("wrist", "l2", Pose.identity())
+    r = eliminate_joints(replace(ORIGINAL, cameras=(on_l2,)), 1)
+    assert r.cameras == (on_l2,)
+    with pytest.raises(ConfigError) as e:
+        eliminate_joints(replace(ORIGINAL, cameras=(CameraMount("palm", "hand", Pose.identity()),)), 1)
+    assert e.value.path == "robot.cameras[0].parent"

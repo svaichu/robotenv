@@ -3771,7 +3771,7 @@ provides-extras = ["mujoco", "dev"]
 
 [[package]]
 name = "robotenv"
-version = "0.2.1"
+version = "0.2.3"
 source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -3787,6 +3787,12 @@ dev = [
     { name = "ruff" },
 ]
 env = [
+    { name = "mujoco" },
+    { name = "tensordict" },
+    { name = "torch" },
+    { name = "torchrl" },
+]
+grx = [
     { name = "mujoco" },
     { name = "tensordict" },
     { name = "torch" },
@@ -3828,6 +3834,13 @@ warp = [
     { name = "torchrl" },
     { name = "warp-lang" },
 ]
+workbenchmark = [
+    { name = "mujoco" },
+    { name = "pyyaml" },
+    { name = "tensordict" },
+    { name = "torch" },
+    { name = "torchrl" },
+]
 yaml = [
     { name = "pyyaml" },
 ]
@@ -3844,20 +3857,23 @@ requires-dist = [
     { name = "pillow", marker = "extra == 'viz'" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pyyaml", marker = "extra == 'dev'" },
+    { name = "pyyaml", marker = "extra == 'workbenchmark'" },
     { name = "pyyaml", marker = "extra == 'yaml'" },
     { name = "robosuite", marker = "extra == 'robosuite'", specifier = ">=1.5,<1.6" },
     { name = "robotdesigner", editable = "packages/robotdesigner" },
+    { name = "robotenv", extras = ["env"], marker = "extra == 'grx'" },
     { name = "robotenv", extras = ["env"], marker = "extra == 'maniskill'" },
     { name = "robotenv", extras = ["env"], marker = "extra == 'menagerie'" },
     { name = "robotenv", extras = ["env"], marker = "extra == 'robosuite'" },
     { name = "robotenv", extras = ["env"], marker = "extra == 'warp'" },
+    { name = "robotenv", extras = ["env"], marker = "extra == 'workbenchmark'" },
     { name = "ruff", marker = "extra == 'dev'" },
     { name = "tensordict", marker = "extra == 'env'", specifier = ">=0.14.3,<0.15" },
     { name = "torch", marker = "extra == 'env'", specifier = ">=2.7" },
     { name = "torchrl", marker = "extra == 'env'", specifier = ">=0.14.1,<0.15" },
     { name = "warp-lang", marker = "extra == 'warp'", specifier = ">=1.15" },
 ]
-provides-extras = ["env", "warp", "robosuite", "menagerie", "maniskill", "yaml", "viz", "dev"]
+provides-extras = ["env", "warp", "robosuite", "menagerie", "maniskill", "grx", "workbenchmark", "yaml", "viz", "dev"]
 
 [[package]]
 name = "ruff"

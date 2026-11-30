@@ -52,7 +52,7 @@ def split(robot: Any) -> tuple[Any, str]:
     original = ExternalRobot(
         provider=provider, name=name, entry=robot.entry, source=source, joints=robot.joints,
         home_qpos=robot.home_qpos, home_root=robot.home_root, keyframe=robot.keyframe, end_effector=None,
-        actuator_kind=robot.actuator_kind,
+        actuator_kind=robot.actuator_kind, cameras=robot.cameras,
     )
     return original, body
 
@@ -119,6 +119,12 @@ def eliminate_joints(robot: Any, k: int, *, label: str | None = None, **describe
             raise ConfigError(
                 "k", f"joint {j.name!r} is not above joint {drop[0].name!r}: the driven joints are not a serial chain"
             )
+    for i, cam in enumerate(robot.cameras):  # a camera on a removed link has nothing left to hang on
+        b = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, cam.parent)
+        if cam.parent != "base" and b in below:
+            raise ConfigError(
+                f"robot.cameras[{i}].parent", f"camera {cam.name!r} is on {cam.parent!r}, which the cut removes"
+            )
     body = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, cut)
     parent = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.body_parentid[cut]))
     if not body or not parent:
@@ -150,5 +156,6 @@ def eliminate_joints(robot: Any, k: int, *, label: str | None = None, **describe
         keyframe=robot.keyframe,
         end_effector=EndEffectorRef(site=None, body=parent, offset=offset),
         actuator_kind=kind,
+        cameras=robot.cameras,
         label=(f"{robot.label or robot.name}-{k}" if label is None else label),
     )

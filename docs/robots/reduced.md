@@ -43,6 +43,7 @@ No model file is written. The reduced robot refers to the original and is cut wh
 | `source` | the original's, then `#cut=<body>` (the removed body): hashed, so `k` is part of the robot hash |
 | `joints`, `home_qpos` | the original's first `n - k` |
 | `home_root`, `keyframe` | the original's |
+| `cameras` | the original's; a camera on a removed link is refused (`ConfigError` at `robot.cameras[i].parent`) |
 | `actuator_kind` | the original's, recomputed over the kept joints when it was `mixed` |
 | `label` | the original's label (or name), then `-k`, unless given |
 
