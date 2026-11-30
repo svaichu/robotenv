@@ -28,6 +28,8 @@ menagerie = [
 maniskill = ["robotenv[env]", "mani_skill>=3.0,<3.1; python_full_version < '3.13'"]
 # The GRx models are fetched with git on first use (or taken from GRX_ROOT); no library is needed.
 grx = ["robotenv[env]"]
+# The benchmark source is fetched with git on first use (or taken from WORKBENCHMARK_ROOT); it needs pyyaml.
+workbenchmark = ["robotenv[env]", "pyyaml"]
 yaml = ["pyyaml"]
 viz = ["imageio", "imageio-ffmpeg", "pillow"]
 dev = ["pytest", "ruff", "pyyaml"]
@@ -44,4 +46,5 @@ markers = [
     "menagerie: needs the menagerie extra and a model download",
     "maniskill: needs the maniskill extra",
     "grx: needs git and the network (or GRX_ROOT) for the GRx models",
+    "workbenchmark: needs git and the network (or WORKBENCHMARK_ROOT) for the Workbenchmark source",
 ]

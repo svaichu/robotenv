@@ -77,7 +77,7 @@ box = FixedBox(low=(0.2, -0.3, -0.2), high=(0.6, 0.3, 0.2))
 assert FixedBox.from_dict(box.to_dict()) == box and OwnReachable().to_dict() == {"kind": "own_reachable"}
 ```
 
-The two providers shipped with the package (`empty`, `robosuite`) are not goal tasks. Goal tasks come from providers you add
+The providers shipped with the package (`empty`, `robosuite`, `workbenchmark`) are not goal tasks. Goal tasks come from providers you add
 ([writing a provider](../tasks/writing-a-provider.md) builds one, `mine/reach`, end to end).
 
 ## Where tasks come from
@@ -91,7 +91,7 @@ A provider owns a namespace (`[a-z][a-z0-9_]*`) and offers `task_names()`, `para
    If an entry point reuses the namespace of a subpackage, the subpackage is the one that loads.
 
 ```python
-assert {"empty", "robosuite"} <= set(list_task_providers())          # lists the namespaces; loads none of them
+assert {"empty", "robosuite", "workbenchmark"} <= set(list_task_providers())          # lists the namespaces; loads none of them
 provider = get_task_provider("empty")
 assert provider.task_names() == ("idle",) and provider.params_class("idle") is EmptyParams
 ```
@@ -100,6 +100,7 @@ assert provider.task_names() == ("idle",) and provider.params_class("idle") is E
 |---|---|---|
 | `empty` | `empty/idle`: the robot alone, nothing to do (a placeholder, so that a default environment can run) | [empty](../tasks/empty.md) |
 | `robosuite` | `robosuite/<EnvName>`: robosuite's arena and objects, our simulator, our objective | [robosuite](../tasks/robosuite.md) |
+| `workbenchmark` | `workbenchmark/<product>`: the Workbenchmark LEGO benchmark's scene, product and scoring, our simulator and robot | [workbenchmark](../tasks/workbenchmark.md) |
 
 Importing a provider's module and its params class imports no simulator. The engine side (torch, MuJoCo, robosuite) loads when an environment is built.
 The registry is **per process**: a worker process must register custom providers itself (see [cluster](../cluster.md)).

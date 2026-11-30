@@ -29,6 +29,7 @@ pip install -e ".[env,warp]"            # + MuJoCo Warp: the GPU simulator (an N
 pip install -e ".[menagerie]"           # + robots from MuJoCo Menagerie (Python >= 3.10.12)
 pip install -e ".[maniskill]"           # + robots from ManiSkill (Python 3.10 to 3.12); robots only, no ManiSkill tasks
 pip install -e ".[grx]"                 # + the GRx humanoids (models fetched with git, or GRX_ROOT)
+pip install -e ".[workbenchmark]"       # + the Workbenchmark LEGO assembly tasks (source fetched with git, or WORKBENCHMARK_ROOT)
 pip install -e ".[env,viz]"             # + GIF / MP4 output
 pip install -e ".[env,robosuite,viz,dev]"   # a development install; "yaml" adds YAML config files
 ```
@@ -85,7 +86,7 @@ Start with [`docs/README.md`](docs/README.md). The main pages:
 | [Getting started](docs/getting-started.md) | install, first robot, first environment, sweep, GPU, video |
 | [Robot](docs/configs/robot.md), [Control](docs/configs/control.md), [Task](docs/configs/task.md), [Simulation](docs/configs/sim.md), [Environment](docs/configs/env.md), [Builder](docs/configs/base-env.md) | the config reference |
 | [Simulators and the environment contract](docs/simulators.md) | specs, reset, seeding, CPU and GPU |
-| [robosuite scenes](docs/tasks/robosuite.md), [writing a task provider](docs/tasks/writing-a-provider.md) | tasks |
+| [robosuite scenes](docs/tasks/robosuite.md), [Workbenchmark assembly](docs/tasks/workbenchmark.md), [writing a task provider](docs/tasks/writing-a-provider.md) | tasks |
 | [Rendering and video](docs/viz.md), [Running on a cluster](docs/cluster.md) | using it |
 | [Design](docs/design.md), [Development](docs/development.md) | why, and how to work on it |
 
