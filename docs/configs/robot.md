@@ -270,8 +270,10 @@ assert robot_from_dict(station.to_dict()) == station
 - **No member is special.** Each has its own base: `world_mounts(cfg)` gives every member's base in the world, and `world_mount(cfg)` (one base) raises for a
   `MultiRobot`. A target region is in one robot's base frame, so a goal task (one that takes `target_region`) rejects a `MultiRobot` for now.
 - **Kinematics are per member**: `kinematics.forward_ee_batch` and `sample_joint_positions` take `station["arm"]`, not the `MultiRobot`.
-- **Gains.** `NativeGains` needs every member to be an `ExternalRobot` (a `ParametricArm` has no actuators of its own) and a mode that fits all their actuators; the builder picks
-  `NativeGains` by default only then.
+- **Control** is one `ControlConfig` for all members or a [`MultiControl`](control.md#several-robots-multicontrol), one per member. `NativeGains` needs an
+  `ExternalRobot` (a `ParametricArm` has no actuators of its own) and a mode that fits its actuators. With nothing in `control` written, the builder resolves each
+  member as if it were alone.
+- **Collisions** between members and within each are [simulator options](sim.md#mujocooptionsself_collision-member_collisiontrue) keyed by member name.
 
 ```python
 cfg = BaseEnvConfig().robot(station).task(mount=MultiMount({"base": MobileMount((-1.0, 0.0)), "arm": Mount(Pose((0.5, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0)))})).resolve()
@@ -288,7 +290,9 @@ else:
 unregister_robot_provider("demo")
 ```
 
-A `MultiRobot` is config only for now: the simulators reject it at `make_env` ("does not support robot kind 'multi'") until the engine side is written.
+The CPU simulator runs a `MultiRobot`: each member is compiled as it would be alone and attached under its name (`arm/joint_0`), with its own action block
+([the contract](../simulators.md#several-robots-on-the-cpu-simulator)). Warp rejects it for now ("does not support robot kind 'multi'"), and so does every task that
+is written for one robot.
 
 ## What the CPU MuJoCo simulator builds from it
 

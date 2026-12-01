@@ -18,6 +18,7 @@ __all__ = ["PROVIDER", "EmptyParams", "EmptyTasks"]
 
 class EmptyTasks:
     SIMULATORS = frozenset({"mujoco", "warp"})
+    supports_multi_robot = True  # the idle task reads nothing of the robot
 
     def task_names(self) -> tuple[str, ...]:
         return TASKS

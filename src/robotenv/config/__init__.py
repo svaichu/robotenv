@@ -2,7 +2,7 @@
 
 from . import kinematics
 from .base_env import BaseEnvConfig
-from .control import CONTROL_MODES, ControlConfig, FixedGains, InertiaScaledGains, NativeGains
+from .control import CONTROL_MODES, ControlConfig, FixedGains, InertiaScaledGains, MultiControl, NativeGains, control_from_dict
 from .env import EnvConfig
 from ..errors import ConfigError, Problem
 from .providers import (
@@ -94,6 +94,8 @@ __all__ = [
     "snapped",
     "world_mount",
     "world_mounts",
+    "MultiControl",
     "MultiMount",
+    "control_from_dict",
     "MultiRobot",
 ]

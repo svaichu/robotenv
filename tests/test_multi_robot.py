@@ -14,6 +14,7 @@ from robotenv.config import (
     FixedGains,
     MobileMount,
     Mount,
+    MultiControl,
     MultiMount,
     MultiRobot,
     NativeGains,
@@ -250,7 +251,8 @@ def test_a_multi_mount_has_no_single_pose():
 
 
 def cfg_for(m=None, **kw):
-    return BaseEnvConfig().robot(m or multi()).control(gains=FixedGains(60.0, 6.0), **kw)
+    # gains other than the defaults: from_dict tells written fields from defaults by value
+    return BaseEnvConfig().robot(m or multi()).control(gains=FixedGains(50.0, 5.0), **kw)
 
 
 def test_builder_resolves_a_multi_robot_with_snapped_mounts():
@@ -291,7 +293,7 @@ def test_gain_lengths_count_the_joints_of_all_members():
     n = multi().n
     ok = cfg_for().control(gains=FixedGains(tuple([60.0] * n), tuple([6.0] * n)))
     ok.resolve()
-    bad = cfg_for().control(gains=FixedGains(tuple([60.0] * 3), 6.0))
+    bad = cfg_for().control(gains=FixedGains(tuple([60.0] * 3), 6.0))  # 3 values for 5 joints
     assert "control.gains.kp" in str(err(bad.resolve))
 
 
@@ -307,8 +309,9 @@ def test_unwritten_gains_are_native_when_every_member_is_external_and_the_mode_f
     same = MultiRobot({"base": rover("position"), "arm": fixed_ext("position")})
     cfg = BaseEnvConfig().robot(same).resolve()
     assert isinstance(cfg.control.gains, NativeGains)
-    mixed = BaseEnvConfig().robot(multi()).resolve()  # a parametric member: no native default
-    assert isinstance(mixed.control.gains, FixedGains)
+    mixed = BaseEnvConfig().robot(multi()).resolve()  # each member as if alone: native for the rover, fixed for the arm
+    assert isinstance(mixed.control, MultiControl)
+    assert isinstance(mixed.control["base"].gains, NativeGains) and isinstance(mixed.control["arm"].gains, FixedGains)
 
 
 def test_a_single_robot_config_is_unchanged():
@@ -339,3 +342,108 @@ def test_a_goal_task_rejects_several_robots():
     assert e.path == "target_region" and "several robots" in e.reason
     TaskConfig(FramedParams("reach", 0.0, False), 10, 0.02, OwnReachable(), Mount())  # one robot: unchanged
 
+
+
+# --- per-member control ------------------------------------------------------------------------------------------------
+
+
+def two_controls(base=None, arm=None):
+    from robotenv.config import ControlConfig
+
+    return MultiControl({
+        "base": base or ControlConfig("joint_vel", NativeGains(), 0.5),
+        "arm": arm or ControlConfig("joint_pos_delta", FixedGains(60.0, 6.0), 0.05),
+    })
+
+
+def test_multi_control_round_trips_and_validates():
+    from robotenv.config import ControlConfig, control_from_dict
+
+    mc = two_controls()
+    assert control_from_dict(mc.to_dict()) == mc and mc.names == ("base", "arm") and list(mc) == ["base", "arm"]
+    assert mc.modes == ("joint_vel", "joint_pos_delta") and mc["arm"].action_scale == 0.05
+    assert control_from_dict({"controls": mc.to_dict()["controls"]}) == mc  # the kind is inferred
+    one = ControlConfig("joint_pos_abs", FixedGains(1.0, 0.1), None)
+    assert control_from_dict(one.to_dict()) == one
+    assert err(MultiControl, {"a": one}).path == "controls"
+    assert err(MultiControl, {"a": one, "b": "x"}).path == "controls.b"
+    assert err(MultiControl, (("a", one), ("a", one))).path == "controls[1]"
+    assert err(control_from_dict, {"kind": "nope"}).path == "kind"
+    assert "MultiControl(base=ControlConfig('joint_vel'" in mc._oneline()
+
+
+def test_each_member_is_driven_by_its_own_control():
+    rover_v = MultiRobot({"base": rover("velocity"), "arm": arm()})
+    cfg = BaseEnvConfig().robot(rover_v).control(two_controls()).resolve()
+    assert isinstance(cfg.control, MultiControl) and cfg.control["base"].mode == "joint_vel"
+    assert EnvConfig.from_dict(cfg.to_dict()) == cfg
+    b = BaseEnvConfig().robot(rover_v).control(two_controls())
+    assert BaseEnvConfig.from_dict(b.to_dict()).resolve() == cfg  # a MultiControl survives the builder's files
+
+
+def test_multi_control_must_fit_each_member():
+    from robotenv.config import ControlConfig
+
+    rover_v = MultiRobot({"base": rover("velocity"), "arm": arm()})
+    b = BaseEnvConfig().robot(rover_v)
+    e = err(b.control(two_controls(base=ControlConfig("joint_pos_abs", NativeGains(), None))).resolve)
+    assert "control.base.mode" in str(e)  # the rover's velocity actuators take joint_vel only
+    e = err(b.control(two_controls(arm=ControlConfig("joint_pos_abs", NativeGains(), None))).resolve)
+    assert "control.arm.gains" in str(e)  # a parametric arm has no actuators of its own
+    e = err(b.control(two_controls(arm=ControlConfig("joint_pos_abs", FixedGains((1.0, 1.0), 0.1), None))).resolve)
+    assert "control.arm.gains.kp" in str(e) and "expected 3" in str(e)  # per joint of that member
+    swapped = MultiControl({"arm": two_controls()["arm"], "base": two_controls()["base"]})
+    assert "order" in str(err(b.control(swapped).resolve))
+    assert "MultiControl is for a MultiRobot" in str(err(BaseEnvConfig().robot(arm()).control(two_controls()).resolve))
+
+
+def test_keywords_after_a_multi_control_start_from_the_default_control():
+    b = BaseEnvConfig().robot(multi()).control(two_controls()).control(mode="joint_pos_abs", gains=FixedGains(9.0, 1.0))
+    c = b.resolve().control
+    assert c.mode == "joint_pos_abs" and c.gains == FixedGains(9.0, 1.0)
+    with pytest.raises(ConfigError, match="cannot be combined"):
+        BaseEnvConfig().control(two_controls(), mode="joint_pos_abs")
+
+
+def test_explain_shows_a_multi_control_on_one_row():
+    text = BaseEnvConfig().robot(MultiRobot({"base": rover("velocity"), "arm": arm()})).control(two_controls()).explain()
+    row = next(line for line in text.splitlines() if line.lstrip().startswith("control "))
+    assert "MultiControl(base=ControlConfig('joint_vel'" in row and "[set]" in row
+
+
+def test_capability_check_names_each_members_mode():
+    caps = Capabilities(
+        control_modes=frozenset({"joint_pos_delta"}), devices=frozenset({"cpu"}),
+        robot_kinds=frozenset({"parametric", "external", "multi"}), integrators=frozenset({"euler"}),
+    )
+    cfg = BaseEnvConfig().robot(MultiRobot({"base": rover("velocity"), "arm": arm()})).control(two_controls()).resolve()
+    paths = [p.path for p in check_capabilities(cfg, caps, "x")]
+    assert "control.base.mode" in paths and "control.arm.mode" not in paths
+
+
+# --- collision options -------------------------------------------------------------------------------------------------
+
+
+def test_collision_options_round_trip_and_keep_single_robot_hashes():
+    from robotenv.config import MujocoOptions
+
+    assert MujocoOptions(self_collision=False).to_dict() == {"self_collision": False}  # unchanged: hashes too
+    o = MujocoOptions(self_collision={"arm": True}, member_collision=False)
+    assert o.to_dict() == {"self_collision": {"arm": True}, "member_collision": False}
+    assert MujocoOptions.from_dict(o.to_dict()) == o and o.self_collision_by_member == {"arm": True}
+    assert MujocoOptions(self_collision=True).self_collision_by_member == {}
+    for bad, path in (({"arm": 1}, "self_collision.arm"), ({}, "self_collision"), ({"a b": True}, r"self_collision[0]"), ("x", "self_collision")):
+        assert err(MujocoOptions, self_collision=bad).path == path
+    assert err(MujocoOptions, self_collision=False, member_collision=None).path == "member_collision"
+
+
+def test_collision_options_name_members_of_the_robot():
+    from robotenv.config import MujocoOptions
+
+    ok = cfg_for().sim(options=MujocoOptions(self_collision={"arm": True}, member_collision=False)).resolve()
+    assert ok.sim.options.member_collision is False
+    e = err(cfg_for().sim(options=MujocoOptions(self_collision={"nope": True})).resolve)
+    assert "sim.options.self_collision" in str(e) and "nope" in str(e)
+    single = BaseEnvConfig()
+    assert "MultiRobot" in str(err(single.sim(options=MujocoOptions(self_collision={"x": True})).resolve))
+    assert "member_collision" in str(err(single.sim(options=MujocoOptions(self_collision=False, member_collision=False)).resolve))

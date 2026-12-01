@@ -41,9 +41,27 @@ Both simulators use the same presets. A task can require a scene: `robosuite/*` 
 
 `options` carries the settings that exist for one simulator only, as a typed object. A mismatch (`WarpOptions` with `simulator="mujoco"`) is an error at `options`.
 
-### `MujocoOptions(self_collision)`
+### `MujocoOptions(self_collision, member_collision=True)`
 
-`self_collision=False` (the default of the builder) makes the robot's geoms collide with the scene but not with each other.
+`self_collision=False` (the default of the builder) makes the robot's geoms collide with the scene but not with each other. A bool applies to a `ParametricArm`;
+an `ExternalRobot` keeps the collision filter of its own model.
+
+For a [`MultiRobot`](robot.md#multirobot-several-robots-in-one-environment) the options are keyed by member name:
+
+- `self_collision` may name members, `{"arm": True}`: a named member is set on or off (an external member then drops its model's own filter); an unnamed member
+  keeps its default (off for an arm, the model's own for an external robot). A bool still applies to every parametric member.
+- `member_collision` (default `True`) is whether the members collide with each other.
+
+```python
+from robotenv.config import MujocoOptions
+
+two = MujocoOptions(self_collision={"arm": True}, member_collision=False)
+assert MujocoOptions.from_dict(two.to_dict()) == two and two.self_collision_by_member == {"arm": True}
+assert MujocoOptions(self_collision=False).to_dict() == {"self_collision": False}   # one robot: unchanged, and so is its hash
+```
+
+Naming a member that the robot does not have, naming members for one robot, or `member_collision=False` for one robot is an error at `sim.options`. How the
+simulator realizes it (one collision bit per member): [simulators](../simulators.md#several-robots-on-the-cpu-simulator).
 
 ### `WarpOptions(njmax, nconmax, cuda_graph)`
 

@@ -8,6 +8,8 @@ is compiled and supplies the ``task`` observation group, success and reward. Nev
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import torch
 from tensordict import TensorDict, TensorDictBase
@@ -37,37 +39,23 @@ class MujocoEnv(SpacesMixin, EnvBase):
         self._task = task
         self._compiled = compile_robot(cfg, scene_hook=task.attach, mount_site=_mount_site(task))
         self._iface = self._compiled.interface
-        self.world_mount = self._iface.mount  # the base in the world, read from the compiled model; recorded with env_hash
+        members = self._iface.members
+        # the base in the world, read from the compiled model; recorded with env_hash. A MultiRobot: one per member.
+        self.world_mounts = None if members is None else {name: i.mount for name, i in members}
+        self.world_mount = self._iface.mount if members is None else None
         self._sim = BatchedSim(self._compiled, N, cfg.sim.n_substeps)
         self._renderer = None  # created by the first render()
         n = self._iface.n
         self._n = n
-        self._has_gripper = self._iface.has_gripper
-        m = self._iface.action_dim  # n joint commands, plus the gripper opening when there is a gripper
         task.bind(self._sim)
 
-        # Action [-1, 1] -> actuator control: ctrl = action * scale + offset.
-        # Delta mode integrates the action into a target first (see _step); velocity mode scales it.
-        self._mode = cfg.control.mode
-        self._range = self._iface.joint_range
+        # Action [-1, 1] -> actuator control, one block per robot (one block, or one per member of a MultiRobot, in
+        # member order): the robot's joint commands, then its gripper opening when it has a gripper.
+        self._blocks = _blocks(cfg, self._iface)
+        self._has_gripper = any(b.gripper_col is not None for b in self._blocks)
+        m = self._iface.action_dim
         self._q_target = np.zeros((N, n))
-        if self._mode in ("joint_pos_delta", "joint_vel"):
-            self._scale = np.full(n, cfg.control.action_scale)
-            self._offset = np.zeros(n)
-        elif self._mode == "joint_pos_abs":
-            # [-1, 1] spans the actuator's ctrlrange (an external robot's own servo, which need not equal the joint range)
-            rng = self._iface.joint_range if self._iface.ctrl_range is None else self._iface.ctrl_range
-            lo, hi = rng[:, 0], rng[:, 1]
-            finite = np.isfinite(lo) & np.isfinite(hi)
-            lo, hi = np.where(finite, lo, 0.0), np.where(finite, hi, 0.0)  # no inf - inf below
-            self._scale = np.where(finite, (hi - lo) / 2.0, np.pi)
-            self._offset = np.where(finite, (hi + lo) / 2.0, 0.0)
-        else:  # joint_torque
-            self._scale = self._iface.effort_limit.copy()
-            if self._iface.ctrl_range is not None:  # an external robot: the ends of the actuator's ctrlrange
-                top = np.abs(self._iface.ctrl_range).max(axis=1)
-                self._scale = np.where(np.isfinite(top), top, self._scale)
-            self._offset = np.zeros(n)
+        self._held = np.zeros(self._compiled.model.nu) if self._iface.held_ctrl is None else self._iface.held_ctrl
 
         params = cfg.task.params
         self._max_episode_steps = cfg.task.max_episode_steps
@@ -90,7 +78,9 @@ class MujocoEnv(SpacesMixin, EnvBase):
                 qpos=Unbounded(shape=(N, n), dtype=f32),
                 qvel=Unbounded(shape=(N, n), dtype=f32),
                 effort=Unbounded(shape=(N, n), dtype=f32),
-                **({"gripper": Unbounded(shape=(N, 1), dtype=f32)} if self._has_gripper else {}),
+                # one column per gripper: the robot's, or each member's that has one (in member order)
+                **({"gripper": Unbounded(shape=(N, sum(b.gripper_col is not None for b in self._blocks)), dtype=f32)}
+                   if self._has_gripper else {}),
                 shape=(N,),
             ),
             success=Binary(shape=(N, 1), dtype=torch.bool),
@@ -179,8 +169,10 @@ class MujocoEnv(SpacesMixin, EnvBase):
         qvel = None if qvel_in is None else qvel_in.to(torch.float64).numpy()
 
         self._sim.reset(mask=mask.numpy(), qpos=qpos, qvel=qvel)
-        if self._mode == "joint_pos_delta":
-            self._q_target[mask.numpy()] = self._sim.qpos[mask.numpy()]
+        rows = mask.numpy()
+        for b in self._blocks:
+            if b.mode == "joint_pos_delta":
+                self._q_target[np.ix_(rows, b.cols)] = self._sim.qpos[np.ix_(rows, b.cols)]
         self._task.reset(self._sim, mask, self._task_rand, injected)
         self._episode_step[mask] = 0
 
@@ -196,19 +188,19 @@ class MujocoEnv(SpacesMixin, EnvBase):
 
     def _step(self, tensordict: TensorDictBase) -> TensorDictBase:
         action = tensordict.get("action").to(torch.float64).clamp(-1.0, 1.0).numpy()
-        n = self._n
-        arm_action = action[:, :n]
-        if self._mode == "joint_pos_delta":
-            self._q_target = np.clip(
-                self._q_target + arm_action * self._scale, self._range[:, 0], self._range[:, 1]
-            )
-            ctrl = self._q_target
-        else:
-            ctrl = arm_action * self._scale + self._offset
-        if self._has_gripper:
-            # The last action component is the opening, [-1, 1] -> [0, max_opening], in every control mode.
-            opening = (action[:, n:] + 1.0) / 2.0 * self._iface.gripper_max_opening
-            ctrl = np.concatenate([ctrl, opening], axis=1)
+        ctrl = np.tile(self._held, (action.shape[0], 1))  # actuators no block drives keep their (keyframe) ctrl
+        for b in self._blocks:
+            joint_action = action[:, b.action_cols]
+            if b.mode == "joint_pos_delta":
+                self._q_target[:, b.cols] = np.clip(
+                    self._q_target[:, b.cols] + joint_action * b.scale, b.range[:, 0], b.range[:, 1]
+                )
+                ctrl[:, b.actuator_ids] = self._q_target[:, b.cols]
+            else:
+                ctrl[:, b.actuator_ids] = joint_action * b.scale + b.offset
+            if b.gripper_col is not None:
+                # The opening, [-1, 1] -> [0, max_opening], in every control mode.
+                ctrl[:, b.gripper_actuator_id] = (action[:, b.gripper_col] + 1.0) / 2.0 * b.max_opening
         self._sim.set_ctrl(ctrl)
         self._sim.step()
         self._episode_step += 1
@@ -276,3 +268,68 @@ class MujocoEnv(SpacesMixin, EnvBase):
         if renderer is not None:
             renderer.close()
         super().close(raise_if_closed=raise_if_closed)
+
+
+@dataclass(frozen=True)
+class _Block:
+    """One robot's part of the action: joint columns ``action_cols`` drive ``actuator_ids`` (joints ``cols`` of the
+    concatenated joint vector) in ``mode``; ``gripper_col``, if any, drives ``gripper_actuator_id``."""
+
+    mode: str
+    cols: np.ndarray
+    action_cols: np.ndarray
+    actuator_ids: np.ndarray
+    scale: np.ndarray
+    offset: np.ndarray
+    range: np.ndarray
+    gripper_col: int | None
+    gripper_actuator_id: int | None
+    max_opening: float
+
+
+def _scale_offset(iface, control) -> tuple[np.ndarray, np.ndarray]:
+    """``ctrl = action * scale + offset`` of one robot. Delta mode integrates the action into a target first (see
+    ``_step``); velocity mode scales it."""
+    n, mode = iface.n, control.mode
+    if mode in ("joint_pos_delta", "joint_vel"):
+        return np.full(n, control.action_scale), np.zeros(n)
+    if mode == "joint_pos_abs":
+        # [-1, 1] spans the actuator's ctrlrange (an external robot's own servo, which need not equal the joint range)
+        rng = iface.joint_range if iface.ctrl_range is None else iface.ctrl_range
+        lo, hi = rng[:, 0], rng[:, 1]
+        finite = np.isfinite(lo) & np.isfinite(hi)
+        lo, hi = np.where(finite, lo, 0.0), np.where(finite, hi, 0.0)  # no inf - inf below
+        return np.where(finite, (hi - lo) / 2.0, np.pi), np.where(finite, (hi + lo) / 2.0, 0.0)
+    scale = iface.effort_limit.copy()  # joint_torque
+    if iface.ctrl_range is not None:  # an external robot: the ends of the actuator's ctrlrange
+        top = np.abs(iface.ctrl_range).max(axis=1)
+        scale = np.where(np.isfinite(top), top, scale)
+    return scale, np.zeros(n)
+
+
+def _blocks(cfg: EnvConfig, iface) -> list[_Block]:
+    """The action blocks: one for one robot; one per member of a ``MultiRobot``, in member order, each with its own
+    control (``MultiControl``) or the shared ``ControlConfig``."""
+    from ...config import MultiControl
+
+    parts = [(None, iface)] if iface.members is None else list(iface.members)
+    blocks, joint, col = [], 0, 0
+    for name, part in parts:
+        control = cfg.control[name] if isinstance(cfg.control, MultiControl) else cfg.control
+        scale, offset = _scale_offset(part, control)
+        gripper_col = col + part.n if part.has_gripper else None
+        blocks.append(_Block(
+            mode=control.mode,
+            cols=np.arange(joint, joint + part.n),
+            action_cols=np.arange(col, col + part.n),
+            actuator_ids=np.asarray(part.actuator_ids, dtype=int),
+            scale=scale,
+            offset=offset,
+            range=part.joint_range,
+            gripper_col=gripper_col,
+            gripper_actuator_id=part.gripper_actuator_id,
+            max_opening=part.gripper_max_opening,
+        ))
+        joint, col = joint + part.n, col + part.action_dim
+    return blocks
+

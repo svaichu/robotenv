@@ -44,7 +44,10 @@ _NAMESPACE = re.compile(r"[a-z][a-z0-9_]*")
 
 @runtime_checkable
 class TaskProvider(Protocol):
-    """What a provider offers. Importing the module that defines it must import no engine."""
+    """What a provider offers. Importing the module that defines it must import no engine.
+
+    Optional: ``supports_multi_robot = True`` when its tasks run a ``MultiRobot`` (they then address members through
+    ``sim.member(name)``); without it ``make_env`` rejects a ``MultiRobot`` for its tasks."""
 
     def task_names(self) -> tuple[str, ...]:
         """Task names, or patterns such as ``"<EnvName>"``; shown when an id is unknown."""

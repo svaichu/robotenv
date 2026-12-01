@@ -43,6 +43,41 @@ class Simulator(Protocol):
         ...
 
 
+def _modes(control: Any) -> list[tuple[str | None, str]]:
+    """``(member name or None, mode)`` of a ``ControlConfig`` or of each member of a ``MultiControl``."""
+    controls = getattr(control, "controls", None)
+    return [(None, control.mode)] if controls is None else [(name, c.mode) for name, c in controls]
+
+
+def member_configs(cfg: Any) -> list[tuple[str, Any]]:
+    """For a ``MultiRobot`` config: ``(name, EnvConfig)`` of each member as if it ran alone (its robot, its control, its
+    mount; the simulator's default options and no scene). The simulators compile and check a member through it; nothing
+    here imports an engine."""
+    from dataclasses import replace
+
+    from ..config import EnvConfig, MultiControl
+
+    robot, control = cfg.robot, cfg.control
+    defaults = getattr(type(cfg.sim.options), "default", None)
+    sim = replace(cfg.sim, scene="empty", options=defaults() if defaults is not None else cfg.sim.options)
+    out = []
+    slices = robot.joint_slices
+    for name, member in robot.members:
+        c = control[name] if isinstance(control, MultiControl) else _sliced(control, slices[name])
+        task = replace(cfg.task, mount=cfg.task.mount[name])
+        out.append((name, EnvConfig(robot=member, control=c, task=task, sim=sim)))
+    return out
+
+
+def _sliced(control: Any, part: slice) -> Any:
+    """One ``ControlConfig`` for every member: per-joint gains cover all joints in member order, so a member takes its part."""
+    from dataclasses import replace
+
+    gains = control.gains
+    per_joint = {k: getattr(gains, k)[part] for k in ("kp", "kd") if isinstance(getattr(gains, k, None), tuple)}
+    return replace(control, gains=replace(gains, **per_joint)) if per_joint else control
+
+
 def _robot_kind(robot: Any) -> str:
     kinds = {"ParametricArm": "parametric", "ExternalRobot": "external", "MultiRobot": "multi"}
     return kinds.get(type(robot).__name__, type(robot).__name__)
@@ -57,7 +92,8 @@ def check_capabilities(cfg: Any, caps: Capabilities, simulator: str = "") -> lis
         if value not in allowed:
             problems.append(Problem(path, f"{who} does not support {what} {value!r}; supported: {sorted(allowed)}"))
 
-    check("control.mode", cfg.control.mode, caps.control_modes, "control mode")
+    for name, mode in _modes(cfg.control):
+        check("control.mode" if name is None else f"control.{name}.mode", mode, caps.control_modes, "control mode")
     check("sim.integrator", cfg.sim.integrator, caps.integrators, "integrator")
     check("robot", _robot_kind(cfg.robot), caps.robot_kinds, "robot kind")
 
