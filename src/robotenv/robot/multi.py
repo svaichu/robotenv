@@ -14,13 +14,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .._canon import HASH_DISPLAY_LENGTH, canonical_json, check_keys, sha256_hex, within
-from .._pretty import indent
-from ..errors import ConfigError
-from .external import ExternalRobot
 from robotdesigner import ParametricArm
 
-__all__ = ["MultiRobot", "MEMBER_KINDS", "member_from_dict"]
+from .._canon import HASH_DISPLAY_LENGTH, canonical_json, check_keys, sha256_hex, within
+from .._pretty import indent, oneline
+from ..errors import ConfigError
+from .external import ExternalRobot
+
+__all__ = ["MEMBER_KINDS", "MultiRobot", "member_from_dict"]
 
 MEMBER_KINDS = {"parametric_arm": ParametricArm, "external_robot": ExternalRobot}
 MEMBER_TYPES = (ParametricArm, ExternalRobot)
@@ -112,10 +113,20 @@ class MultiRobot:
     def __contains__(self, name: object) -> bool:
         return name in self.names
 
+    def __iter__(self):
+        """The member names, in order (as a mapping iterates its keys)."""
+        return iter(self.names)
+
     def __len__(self) -> int:
         return len(self.members)
 
     # --- printing --------------------------------------------------------------------
+
+    def _oneline(self) -> str:
+        """One line for a table row (``BaseEnvConfig.explain()``): each member's own one-line form."""
+        label = f", label={self.label!r}" if self.label else ""
+        body = ", ".join(f"{name}={oneline(robot)}" for name, robot in self.members)
+        return f"MultiRobot({body}, n={self.n}, hash={self.config_hash}{label})"
 
     def __repr__(self) -> str:
         head = f"MultiRobot  n={self.n}  hash={self.config_hash}" + (f"  label={self.label}" if self.label else "")

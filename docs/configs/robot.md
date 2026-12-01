@@ -265,9 +265,10 @@ assert robot_from_dict(station.to_dict()) == station
 - **Names** are identifiers and unique; the engine uses them as the prefix of a member's bodies, joints and actuators.
 - **Order is identity.** It is the order of the concatenated joints (`n` is their sum, so per-joint `control.gains` read member by member) and of the hash. The hash covers the
   names and the member hashes; `label` is left out.
-- **Where each member stands** is `TaskConfig.mount`, which is a `MultiMount` with one mount per name: `Mount` for a fixed-base member, `MobileMount` for a floating-base one.
-  The builder fills in `snapped(robot)` (every member on the scene's mount frame, so they overlap) until you write the mounts.
+- **Where each member stands** is `TaskConfig.mount`, which is a `MultiMount` with one mount per name, in the order of the members: `Mount` for a fixed-base member,
+  `MobileMount` for a floating-base one. The builder fills in `snapped(robot)` (every member on the scene's mount frame, so they overlap) until you write the mounts.
 - **The first member is the primary one**: target regions and `world_mount(cfg)` follow its mount. `world_mounts(cfg)` gives every member's base in the world.
+- **Kinematics are per member**: `kinematics.forward_ee_batch` and `sample_joint_positions` take `station["arm"]`, not the `MultiRobot`.
 - **Gains.** `NativeGains` needs every member to be an `ExternalRobot` (a `ParametricArm` has no actuators of its own) and a mode that fits all their actuators; the builder picks
   `NativeGains` by default only then.
 
@@ -276,6 +277,7 @@ cfg = BaseEnvConfig().robot(station).task(mount=MultiMount({"base": MobileMount(
 poses = world_mounts(cfg)
 assert list(poses) == ["base", "arm"] and poses["arm"].pos == (0.5, 0.0, 0.0)
 assert cfg.robot.config_hash == station.config_hash
+assert list(station) == ["base", "arm"] and station["arm"].n == 3                # it reads like a mapping of names
 unregister_robot_provider("demo")
 ```
 

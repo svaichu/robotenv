@@ -27,12 +27,13 @@ from robotenv.config import (
 from robotenv.config.mount import check_mount_fits_robot, mount_from_dict
 from robotenv.simulators.base import Capabilities, check_capabilities
 
-ARM_KW = dict(axes="zyy", total_length=0.9, total_mass=3.0, radius=0.03, damping=0.5, armature=0.01, frictionloss=0.0,
-              effort_limit=50.0, range=(-2.5, 2.5))
+ARM_KW = {"total_length": 0.9, "total_mass": 3.0, "radius": 0.03, "damping": 0.5, "armature": 0.01, "frictionloss": 0.0,
+          "effort_limit": 50.0, "range": (-2.5, 2.5)}
 
 
 def arm(n=3):
-    return chain(n=n, **{**ARM_KW, "axes": "zyy"[:n] if n <= 3 else "z" * n})
+    """A parametric arm (a stationary one: no floating base)."""
+    return chain(n=n, axes=("zyy"[:n] if n <= 3 else "z" * n), **ARM_KW)
 
 
 def rover(kind="position"):
@@ -114,9 +115,11 @@ def test_round_trip_through_robot_from_dict():
     "mutate, path",
     [
         (lambda d: d.update(members="x"), "members"),
-        (lambda d: d["members"][0].update(robot={"kind": "multi_robot", "members": []}), r"members\[0\]\.robot\.kind"),
-        (lambda d: d["members"][1].update(robot={"kind": "nope"}), r"members\[1\]\.robot\.kind"),
-        (lambda d: d["members"][0].pop("name"), r"members\[0\]"),
+        (lambda d: d.update(members={"a": 1}), "members"),  # a list of {name, robot}, not a mapping
+        (lambda d: d["members"][0].update(robot={"kind": "multi_robot", "members": []}), "members[0].robot.kind"),
+        (lambda d: d["members"][1].update(robot={"kind": "nope"}), "members[1].robot.kind"),
+        (lambda d: d["members"].__setitem__(0, 1), "members[0]"),
+        (lambda d: d["members"][0].pop("name"), "members[0]"),  # check_keys names the dict that lacks the key
         (lambda d: d.update(extra=1), ""),
         (lambda d: d["members"].pop(), "members"),  # one member left
     ],
@@ -124,8 +127,7 @@ def test_round_trip_through_robot_from_dict():
 def test_malformed_dicts_are_rejected_with_a_path(mutate, path):
     d = multi().to_dict()
     mutate(d)
-    e = err(robot_from_dict, d)
-    assert e.path.startswith(path.replace("\\", "")) or e.path == path.replace("\\", "")
+    assert err(robot_from_dict, d).path == path
 
 
 def test_hash_depends_on_order_names_and_members_but_not_the_label():
@@ -143,12 +145,60 @@ def test_repr_lists_every_member():
     assert text.startswith("MultiRobot  n=5") and "base:" in text and "arm:" in text and "ExternalRobot" in text
 
 
+def test_it_reads_like_a_mapping_of_names():
+    m = multi()
+    assert list(m) == ["base", "arm"] and dict(zip(m, m.robots)) == dict(m.members)
+    mm = snapped(m)
+    assert list(mm) == ["base", "arm"] and len(mm) == 2 and "arm" in mm
+
+
+def test_explain_prints_the_multi_robot_on_one_row():
+    text = cfg_for().explain()
+    row = next(line for line in text.splitlines() if line.lstrip().startswith("robot "))
+    assert "MultiRobot(base=ExternalRobot(toyrobot/rover" in row and "arm=ParametricArm(n=3" in row
+    assert all("ParametricArm  n=" not in line for line in text.splitlines())  # no multi-line repr in the table
+
+
+def test_explain_shows_the_licence_of_each_external_member():
+    from types import SimpleNamespace
+
+    from robotenv.config import register_robot_provider, unregister_robot_provider
+
+    unused = lambda *a, **k: None  # engine side: not called here
+    stand_in = SimpleNamespace(names=lambda: ("rover",), license=lambda name: "MIT", describe=unused, spec=unused,
+                               validate=lambda robot, simulator: [], kinematics=unused)
+    register_robot_provider("licensed", stand_in, replace=True)
+    try:
+        r = replace(rover(), provider="licensed")
+        text = cfg_for(MultiRobot({"base": r, "arm": arm()})).explain()
+        line = next(x for x in text.splitlines() if x.lstrip().startswith("robot.license"))
+        assert "base: MIT" in line and "arm" not in line  # the parametric arm has no licence to show
+        assert "robot.license" not in cfg_for().explain()  # no member reports one
+    finally:
+        unregister_robot_provider("licensed")
+
+
+def test_kinematics_ask_for_one_member():
+    import numpy as np
+
+    from robotenv.config import kinematics as kin
+
+    m = multi()
+    with pytest.raises(TypeError, match=r"pass robot\[name\]"):
+        kin.forward_ee_batch(m, np.zeros((1, m.n)))
+    with pytest.raises(TypeError, match=r"pass robot\[name\]"):
+        kin.sample_joint_positions(m, 2, np.random.default_rng(0))
+    assert kin.forward_ee_batch(m["arm"], np.zeros((1, 3))).shape == (1, 3)
+
+
 # --- mounts --------------------------------------------------------------------------------------------------------
 
 
 def test_multi_mount_round_trips_and_validates():
     mm = MultiMount({"base": MobileMount((1, 2), 0.3), "arm": Mount(Pose((0.5, 0, 0), (1, 0, 0, 0)))})
     assert mount_from_dict(mm.to_dict()) == mm
+    assert mount_from_dict({"mounts": mm.to_dict()["mounts"]}) == mm  # the kind is inferred, as for {"offset": ...}
+    assert repr(mm).startswith("MultiMount({'base': MobileMount(")
     assert mm.names == ("base", "arm") and mm["base"] == MobileMount((1, 2), 0.3)
     with pytest.raises(ConfigError, match="at least two"):
         MultiMount({"a": Mount()})
@@ -176,6 +226,24 @@ def test_mounts_must_fit_the_members():
     assert err(check_mount_fits_robot, MultiMount({"base": MobileMount(), "arm": MobileMount()}), m).path == "task.mount.arm"
     e = err(check_mount_fits_robot, snapped(m), arm())  # a MultiMount does not fit one robot
     assert "MultiRobot" in e.reason
+
+
+def test_mounts_follow_the_order_of_the_members():
+    """The first mount is the primary one and the order is hashed, so there is one way to write it."""
+    m = multi()
+    e = err(check_mount_fits_robot, MultiMount({"arm": Mount(), "base": MobileMount()}), m)
+    assert e.path == "task.mount" and "order" in e.reason
+
+
+def test_a_multi_mount_has_no_single_pose():
+    from robotenv.config.mount import mount_in, mount_pose, primary_mount
+
+    mm = MultiMount({"base": MobileMount((1.0, 0.0)), "arm": Mount()})
+    with pytest.raises(TypeError, match="one pose per member"):
+        mount_pose(mm)
+    with pytest.raises(TypeError, match="one pose per member"):
+        mount_in(Pose.identity(), mm)
+    assert primary_mount(mm) == MobileMount((1.0, 0.0)) and primary_mount(Mount()) == Mount()
 
 
 # --- the environment config ----------------------------------------------------------------------------------------

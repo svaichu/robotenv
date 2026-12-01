@@ -124,6 +124,19 @@ class MultiMount:
                 return mount
         raise KeyError(f"no mount for {name!r}; the members are {list(self.names)}")
 
+    def __iter__(self):
+        """The member names, in order (as a mapping iterates its keys)."""
+        return iter(self.names)
+
+    def __len__(self) -> int:
+        return len(self.mounts)
+
+    def __contains__(self, name: object) -> bool:
+        return name in self.names
+
+    def __repr__(self) -> str:
+        return "MultiMount({" + ", ".join(f"{n!r}: {m!r}" for n, m in self.mounts) + "})"
+
     def to_dict(self) -> dict[str, Any]:
         return {"kind": "multi_mount", "mounts": [{"name": n, "mount": m.to_dict()} for n, m in self.mounts]}
 
@@ -149,7 +162,7 @@ def mount_from_dict(d: Any) -> Mount | MobileMount | MultiMount:
         raise ConfigError("", f"an absolute pose is no longer a mount: {_MIGRATION}")
     if not isinstance(d, Mapping):
         raise ConfigError("", f"expected a mapping, got {type(d).__name__}")
-    kind = d.get("kind", "mount" if "offset" in d else None)
+    kind = d.get("kind", "mount" if "offset" in d else "multi_mount" if "mounts" in d else None)
     if kind == "mount":
         return Mount.from_dict(d)
     if kind == "mobile_mount":
@@ -200,6 +213,10 @@ def check_mount_fits_robot(mount: Mount | MobileMount | MultiMount, robot: Any) 
             raise ConfigError(
                 "task.mount", f"the mounts must name the members {list(robot.names)}: missing {missing}, unknown {extra}"
             )
+        if mount.names != robot.names:  # the first is the primary member, and the order is hashed: one way to write it
+            raise ConfigError(
+                "task.mount", f"list the mounts in the order of the members, {list(robot.names)}; got {list(mount.names)}"
+            )
         for name, member in robot.members:
             try:
                 check_mount_fits_robot(mount[name], member)
@@ -248,9 +265,11 @@ def primary_mount(mount: Mount | MobileMount | MultiMount) -> Mount | MobileMoun
     return mount.mounts[0][1] if isinstance(mount, MultiMount) else mount
 
 
-def mount_pose(mount: Mount | MobileMount | MultiMount) -> Pose:
-    """The mount as a pose in the scene's mount frame (a ``MultiMount``: the primary member's)."""
-    mount = primary_mount(mount)
+def mount_pose(mount: Mount | MobileMount) -> Pose:
+    """The mount as a pose in the scene's mount frame. A ``MultiMount`` has one pose per member: pick one first
+    (``mount[name]``, or ``primary_mount(mount)``)."""
+    if isinstance(mount, MultiMount):
+        raise TypeError(f"a MultiMount has one pose per member {list(mount.names)}: pass mount[name] or primary_mount(mount)")
     if isinstance(mount, Mount):
         return mount.offset
     h = 0.5 * mount.heading
@@ -265,16 +284,16 @@ def scene_frame(cfg: Any) -> Pose:
     return get_task_provider(task.params.provider).mount_frame(task.params)
 
 
-def mount_in(frame: Pose, mount: Mount | MobileMount | MultiMount) -> Pose:
+def mount_in(frame: Pose, mount: Mount | MobileMount) -> Pose:
     """The robot base in the world, given the mount frame (the one the engine read from the model, or the provider's)."""
     return compose(frame, mount_pose(mount))
 
 
 def world_mount(cfg: Any) -> Pose:
     """The robot base in the world: the scene's mount frame composed with the mount (the primary member's for a
-    ``MultiRobot``; ``world_mounts`` gives every member). ``cfg`` is an ``EnvConfig`` or a ``TaskConfig``. This is the config-side pose (what ``viz`` and the kinematics oracle use); the simulator reads the
-    frame from the model's marker and checks that it agrees (``simulators.mujoco.mount``)."""
-    return mount_in(scene_frame(cfg), getattr(cfg, "task", cfg).mount)
+    ``MultiRobot``; ``world_mounts`` gives every member). ``cfg`` is an ``EnvConfig`` or a ``TaskConfig``. This is the
+    config-side pose (what ``viz`` and the kinematics oracle use); the simulator reads the frame from the model's marker and checks that it agrees (``simulators.mujoco.mount``)."""
+    return mount_in(scene_frame(cfg), primary_mount(getattr(cfg, "task", cfg).mount))
 
 
 def world_mounts(cfg: Any) -> dict[str, Pose]:

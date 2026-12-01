@@ -67,6 +67,15 @@ _CHAIN_FIELDS = tuple(f.name for f in fields(Chain))
 _PAIRS = (("link_length", "total_length"), ("mass", "total_mass"))
 
 
+def _license_of(robot: Any) -> str | None:
+    if not isinstance(robot, ExternalRobot):
+        return None
+    try:
+        return getattr(get_robot_provider(robot.provider), "license")(robot.name)  # noqa: B009
+    except Exception:  # no such method, library missing, unknown robot: nothing to show
+        return None
+
+
 def _jsonable(v: Any) -> Any:
     """A plain JSON-able value: objects with ``to_dict`` are converted, tuples become lists."""
     if hasattr(v, "to_dict"):
@@ -523,13 +532,13 @@ class BaseEnvConfig:
         return out
 
     def _robot_license(self) -> str | None:
-        """The licence of an external robot's model, if its provider reports one (``license(name)``)."""
-        if not isinstance(self._robot, ExternalRobot):
-            return None
-        try:
-            return getattr(get_robot_provider(self._robot.provider), "license")(self._robot.name)  # noqa: B009
-        except Exception:  # no such method, library missing, unknown robot: nothing to show
-            return None
+        """The licence of an external robot's model, if its provider reports one (``license(name)``). For a
+        ``MultiRobot``: ``name: licence`` for each external member that has one."""
+        if isinstance(self._robot, MultiRobot):
+            found = [(name, _license_of(r)) for name, r in self._robot.members]
+            found = [f"{name}: {lic}" for name, lic in found if lic is not None]
+            return "; ".join(found) or None
+        return _license_of(self._robot)
 
     def _render(self, rows: list[tuple[str, Any, str]]) -> str:
         width = max(len(p) for p, _, _ in rows)

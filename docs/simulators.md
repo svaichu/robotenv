@@ -39,7 +39,7 @@ silently substituted. The sources of problems are:
 | `ee_pos_delta`, `ee_pose_delta` | not implemented | not implemented |
 | integrators | `euler`, `implicit`, `implicitfast`, `rk4` | the same |
 | `TwoFingerGripper` | built; one extra action dimension | **rejected** (`robot.gripper`) |
-| robot kinds | `parametric`, `external` | `parametric`, `external` |
+| robot kinds | `parametric`, `external` (not yet `multi`, a [`MultiRobot`](configs/robot.md#multirobot-several-robots-in-one-environment)) | `parametric`, `external` (not yet `multi`) |
 | devices | `cpu` | `cuda:N` |
 
 What the capabilities list is what the parity tests have shown to match, not what the engine could conceivably do.
