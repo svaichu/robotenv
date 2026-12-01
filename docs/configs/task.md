@@ -45,7 +45,8 @@ config puts any embodiment in the same place in every scene:
   (a yaw in radians about the frame's +z; 0 faces the frame's +x). `spawn` may also be `(x, y, z)`: `z` is added to the robot's own home height, so the robot
   can start in the air. A `Mount` on a floating-base robot, or a `MobileMount` on a fixed-base one, is an error at `task.mount`.
 
-- `MultiMount({name: mount})`, for a [`MultiRobot`](robot.md#multirobot-several-robots-in-one-environment): one `Mount` or `MobileMount` per member, under the member's name. The first member's mount is the primary one.
+- `MultiMount({name: mount})`, for a [`MultiRobot`](robot.md#multirobot-several-robots-in-one-environment): one `Mount` or `MobileMount` per member, under the member's name and in the members' order. Each member has its own base, so
+  `world_mount(cfg)` raises for it (use `world_mounts(cfg)`), and a goal task, whose target region is in one robot's base frame, rejects it for now.
 
 `snapped(robot)` is the mount that fits a robot (`Mount()`, `MobileMount()`, or a `MultiMount` of those): `.task(mount=snapped(robot))` is what a script over many robots writes.
 

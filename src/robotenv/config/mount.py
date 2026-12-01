@@ -24,7 +24,7 @@ from ..errors import ConfigError
 from ..robot import ExternalRobot, MultiRobot, Pose
 
 __all__ = [
-    "MobileMount", "Mount", "MultiMount", "is_mobile", "mount_from_dict", "mount_in", "mount_pose", "primary_mount", "scene_frame",
+    "MobileMount", "Mount", "MultiMount", "is_mobile", "mount_from_dict", "mount_in", "mount_pose", "scene_frame",
     "snapped", "world_mount", "world_mounts",
 ]
 
@@ -85,7 +85,8 @@ class MobileMount:
 class MultiMount:
     """The mounts of a :class:`~robotenv.robot.MultiRobot`: one :class:`Mount` or :class:`MobileMount` per member name.
     ``mounts`` is a mapping ``{name: mount}`` (kept in order) or a sequence of ``(name, mount)`` pairs; it is stored as a
-    tuple of pairs. The first member is the *primary* one: target regions and ``world_mount(cfg)`` follow it."""
+    tuple of pairs, in the order of the robot's members. No member is special: each has its own base
+    (``world_mounts(cfg)``)."""
 
     mounts: tuple[tuple[str, Mount | MobileMount], ...]
 
@@ -213,7 +214,7 @@ def check_mount_fits_robot(mount: Mount | MobileMount | MultiMount, robot: Any) 
             raise ConfigError(
                 "task.mount", f"the mounts must name the members {list(robot.names)}: missing {missing}, unknown {extra}"
             )
-        if mount.names != robot.names:  # the first is the primary member, and the order is hashed: one way to write it
+        if mount.names != robot.names:  # the order is hashed: one way to write a config, one hash
             raise ConfigError(
                 "task.mount", f"list the mounts in the order of the members, {list(robot.names)}; got {list(mount.names)}"
             )
@@ -260,16 +261,11 @@ def compose(a: Pose, b: Pose) -> Pose:
     return Pose(tuple(a.pos[i] + p[i] for i in range(3)), _qmul(a.quat, b.quat))
 
 
-def primary_mount(mount: Mount | MobileMount | MultiMount) -> Mount | MobileMount:
-    """The mount itself, or the first member's mount of a :class:`MultiMount`."""
-    return mount.mounts[0][1] if isinstance(mount, MultiMount) else mount
-
-
 def mount_pose(mount: Mount | MobileMount) -> Pose:
     """The mount as a pose in the scene's mount frame. A ``MultiMount`` has one pose per member: pick one first
-    (``mount[name]``, or ``primary_mount(mount)``)."""
+    (``mount[name]``)."""
     if isinstance(mount, MultiMount):
-        raise TypeError(f"a MultiMount has one pose per member {list(mount.names)}: pass mount[name] or primary_mount(mount)")
+        raise TypeError(f"a MultiMount has one pose per member {list(mount.names)}: pass mount[name]")
     if isinstance(mount, Mount):
         return mount.offset
     h = 0.5 * mount.heading
@@ -290,10 +286,14 @@ def mount_in(frame: Pose, mount: Mount | MobileMount) -> Pose:
 
 
 def world_mount(cfg: Any) -> Pose:
-    """The robot base in the world: the scene's mount frame composed with the mount (the primary member's for a
-    ``MultiRobot``; ``world_mounts`` gives every member). ``cfg`` is an ``EnvConfig`` or a ``TaskConfig``. This is the
-    config-side pose (what ``viz`` and the kinematics oracle use); the simulator reads the frame from the model's marker and checks that it agrees (``simulators.mujoco.mount``)."""
-    return mount_in(scene_frame(cfg), primary_mount(getattr(cfg, "task", cfg).mount))
+    """The robot base in the world: the scene's mount frame composed with the mount. ``cfg`` is an ``EnvConfig`` or a
+    ``TaskConfig``. This is the config-side pose (what ``viz`` and the kinematics oracle use); the simulator reads the
+    frame from the model's marker and checks that it agrees (``simulators.mujoco.mount``). A ``MultiRobot`` has one
+    base per member: ``world_mounts(cfg)``."""
+    mount = getattr(cfg, "task", cfg).mount
+    if isinstance(mount, MultiMount):
+        raise TypeError(f"several robots have several bases {list(mount.names)}: use world_mounts(cfg)[name]")
+    return mount_in(scene_frame(cfg), mount)
 
 
 def world_mounts(cfg: Any) -> dict[str, Pose]:

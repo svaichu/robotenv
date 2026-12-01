@@ -229,21 +229,21 @@ def test_mounts_must_fit_the_members():
 
 
 def test_mounts_follow_the_order_of_the_members():
-    """The first mount is the primary one and the order is hashed, so there is one way to write it."""
+    """The order is hashed, so there is one way to write it."""
     m = multi()
     e = err(check_mount_fits_robot, MultiMount({"arm": Mount(), "base": MobileMount()}), m)
     assert e.path == "task.mount" and "order" in e.reason
 
 
 def test_a_multi_mount_has_no_single_pose():
-    from robotenv.config.mount import mount_in, mount_pose, primary_mount
+    from robotenv.config.mount import mount_in, mount_pose
 
     mm = MultiMount({"base": MobileMount((1.0, 0.0)), "arm": Mount()})
     with pytest.raises(TypeError, match="one pose per member"):
         mount_pose(mm)
     with pytest.raises(TypeError, match="one pose per member"):
         mount_in(Pose.identity(), mm)
-    assert primary_mount(mm) == MobileMount((1.0, 0.0)) and primary_mount(Mount()) == Mount()
+    assert mount_pose(mm["arm"]) == Pose.identity()
 
 
 # --- the environment config ----------------------------------------------------------------------------------------
@@ -273,13 +273,16 @@ def test_builder_serializes_and_loads_a_multi_robot():
     assert BaseEnvConfig.from_dict(b.to_dict()).resolve() == b.resolve()
 
 
-def test_world_mounts_and_the_primary_member():
+def test_every_member_has_its_own_base_and_none_is_primary():
     cfg = cfg_for().resolve()
     cfg = replace(cfg, task=replace(cfg.task, mount=MultiMount({"base": MobileMount((1.0, 2.0), 0.0), "arm": Mount(Pose((0.5, 0, 0), (1, 0, 0, 0)))})))
     poses = world_mounts(cfg)
     assert list(poses) == ["base", "arm"]
     assert poses["base"].pos[:2] == pytest.approx((1.0, 2.0)) and poses["arm"].pos[0] == pytest.approx(0.5)
-    assert world_mount(cfg) == poses["base"]  # the first member is the primary one
+    with pytest.raises(TypeError, match=r"world_mounts\(cfg\)\[name\]"):
+        world_mount(cfg)
+    with pytest.raises(TypeError, match="world_mounts"):
+        world_mount(cfg.task)  # a TaskConfig alone has the MultiMount too
     with pytest.raises(TypeError, match="MultiRobot"):
         world_mounts(BaseEnvConfig().resolve())
 
@@ -324,3 +327,15 @@ def test_capability_check_names_the_robot_kind():
     )
     problems = check_capabilities(cfg_for().resolve(), caps, "mujoco")
     assert any(p.path == "robot" and "'multi'" in p.message for p in problems)
+
+
+def test_a_goal_task_rejects_several_robots():
+    """A target region is in one robot's base frame; with several robots there is no such frame (no primary member)."""
+    from robotenv.config import OwnReachable, TaskConfig
+    from tests.toy_provider.framed import FramedParams
+
+    mm = MultiMount({"base": MobileMount(), "arm": Mount()})
+    e = err(TaskConfig, FramedParams("reach", 0.0, False), 10, 0.02, OwnReachable(), mm)
+    assert e.path == "target_region" and "several robots" in e.reason
+    TaskConfig(FramedParams("reach", 0.0, False), 10, 0.02, OwnReachable(), Mount())  # one robot: unchanged
+

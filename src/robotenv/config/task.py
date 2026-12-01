@@ -83,7 +83,8 @@ class TaskConfig:
     ``mount`` places the robot base relative to the scene's mount frame (``TaskProvider.mount_frame(params)``):
     ``Mount(offset=Pose)`` for a fixed-base arm, ``MobileMount(spawn, heading)`` for a floating-base robot; the world
     pose is ``world_mount(cfg)``. The robot itself has no pose, so ``robot_hash`` identifies the embodiment alone.
-    Target regions are in the robot's base frame and follow the mount.
+    Target regions are in the robot's base frame and follow the mount. A ``MultiRobot`` takes a ``MultiMount``, one
+    mount per member (``world_mounts(cfg)``); it has no single base frame, so a goal task does not take one yet.
     """
 
     params: Any
@@ -116,6 +117,12 @@ class TaskConfig:
             object.__setattr__(self, "success_tolerance", tol)
             if not isinstance(self.target_region, (FixedBox, OwnReachable)):
                 raise ConfigError("target_region", "expected FixedBox or OwnReachable")
+            if isinstance(self.mount, MultiMount):
+                raise ConfigError(
+                    "target_region",
+                    f"a target region is in one robot's base frame, so goal task {self.id!r} cannot run several robots "
+                    f"{list(self.mount.names)} yet",
+                )
         else:
             if self.success_tolerance is not None:
                 raise ConfigError(

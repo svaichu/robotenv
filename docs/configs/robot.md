@@ -246,7 +246,7 @@ assert error_of(lambda: ExternalRobot.from_dict(panda_like.to_dict())).path == "
 `ExternalRobot`; a `MultiRobot` does not nest. Like its members it is frozen, validated, hashable and has no pose.
 
 ```python
-from robotenv.config import BaseEnvConfig, MobileMount, Mount, MultiMount, MultiRobot, Pose, world_mounts
+from robotenv.config import BaseEnvConfig, MobileMount, Mount, MultiMount, MultiRobot, Pose, world_mount, world_mounts
 
 register_robot_provider("demo", stand_in, replace=True)   # the stand-in provider again (the config side only needs the name)
 rover = ExternalRobot(
@@ -267,7 +267,8 @@ assert robot_from_dict(station.to_dict()) == station
   names and the member hashes; `label` is left out.
 - **Where each member stands** is `TaskConfig.mount`, which is a `MultiMount` with one mount per name, in the order of the members: `Mount` for a fixed-base member,
   `MobileMount` for a floating-base one. The builder fills in `snapped(robot)` (every member on the scene's mount frame, so they overlap) until you write the mounts.
-- **The first member is the primary one**: target regions and `world_mount(cfg)` follow its mount. `world_mounts(cfg)` gives every member's base in the world.
+- **No member is special.** Each has its own base: `world_mounts(cfg)` gives every member's base in the world, and `world_mount(cfg)` (one base) raises for a
+  `MultiRobot`. A target region is in one robot's base frame, so a goal task (one that takes `target_region`) rejects a `MultiRobot` for now.
 - **Kinematics are per member**: `kinematics.forward_ee_batch` and `sample_joint_positions` take `station["arm"]`, not the `MultiRobot`.
 - **Gains.** `NativeGains` needs every member to be an `ExternalRobot` (a `ParametricArm` has no actuators of its own) and a mode that fits all their actuators; the builder picks
   `NativeGains` by default only then.
@@ -278,6 +279,12 @@ poses = world_mounts(cfg)
 assert list(poses) == ["base", "arm"] and poses["arm"].pos == (0.5, 0.0, 0.0)
 assert cfg.robot.config_hash == station.config_hash
 assert list(station) == ["base", "arm"] and station["arm"].n == 3                # it reads like a mapping of names
+try:
+    world_mount(cfg)                                                          # several robots have several bases
+except TypeError as e:
+    assert "world_mounts" in str(e)
+else:
+    raise AssertionError("world_mount accepted a MultiRobot")
 unregister_robot_provider("demo")
 ```
 
