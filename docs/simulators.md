@@ -193,31 +193,44 @@ reset writes the same state as the CPU reset: the model keyframe, the driven joi
 each per world and masked. `validate` runs `check_model_supported` on the compiled robot model and reports what the installed MuJoCo Warp does not run at the path `robot`; the provider's own checks
 (a stale `source`) are reported too. The action mapping is the CPU simulator's (the actuator's `ctrlrange`).
 
-**Parity** against the CPU simulator, Warp's CPU device, 4 envs, 30 policy steps of random actions of 0.05 of the action range, from the home state (largest absolute error; tolerances `qpos` 1e-4, `qvel` 1e-3,
-effort 1e-2, as in `tests/test_warp_parity.py`). Measured with warp-lang 1.18.0 and mujoco-warp 3.17.0. **These numbers are from Warp's CPU device; the CUDA path is not verified for external robots**
-(the `gpu`-marked copies of the tests are written and skip without a device).
+**Parity** against the CPU simulator, 4 envs, 30 policy steps of random actions of 0.05 of the action range, from the home state (largest absolute error; tolerances `qpos` 1e-4, `qvel` 1e-3,
+effort 1e-2, as in `tests/test_warp_parity.py`). Measured with warp-lang 1.18.0 and mujoco-warp 3.17.0 on Warp's CPU device and on CUDA (an NVIDIA L4). **The two devices give errors of the
+same size in every case**, and with the CUDA graph on the results are bitwise identical to stepping kernel by kernel. The `gpu`-marked copies of the tests run the same checks on `cuda:0`.
+The `euler` rows are from Warp's CPU device, the `implicitfast` rows from CUDA.
 
-| robot | gains, mode | qpos | qvel | effort | within |
-|---|---|---|---|---|---|
-| Panda | ours (kp 60, kd 6), `joint_pos_abs` | 4.8e-7 | 9.2e-6 | 7.0e-5 | yes |
-| Panda | ours, `joint_vel` | 6.0e-7 | 1.7e-5 | 5.1e-5 | yes |
-| Panda | ours, `joint_torque` | 2.9e-6 | 1.4e-5 | 0 | yes |
-| Panda | native, `joint_pos_delta` | 6.7e-4 | 1.2e-1 | 13 | **no** |
-| Panda | native, `joint_pos_abs` | 3.9e-2 | 2.3 | 1.7e2 | **no** |
-| UR5e | native, `joint_pos_delta` | 6.0e-7 | 2.0e-5 | 3.3e-3 | yes |
-| UR5e | ours, `joint_vel` | 1.8e-6 | 3.9e-5 | 2.4e-4 | yes |
-| UR5e | ours, `joint_pos_abs` | 9.0e-3 | 2.6e-1 | 1.8 | **no** |
-| UR5e | ours, `joint_torque` | 1.6e-4 | 1.4e-3 | 0 | **no** (slightly) |
-| UR5e | native, `joint_pos_abs` | 1.5e-2 | 1.9 | 3.0e2 | **no** |
-| Go2 | native (`joint_torque`, plain motors) | 3.1e-6 | 4.8e-5 | 2.4e-7 | yes |
-| Go2 | ours, `joint_pos_abs` | 9.5e-7 | 1.6e-5 | 1.5e-4 | yes |
-| Go2 | ours, `joint_vel` | 2.9e-6 | 6.1e-5 | 4.0e-4 | yes |
+| robot | gains, mode | `sim.integrator` | qpos | qvel | effort | within |
+|---|---|---|---|---|---|---|
+| Panda | ours (kp 60, kd 6), `joint_pos_abs` | `euler` | 4.8e-7 | 9.2e-6 | 7.0e-5 | yes |
+| Panda | ours, `joint_vel` | `euler` | 6.0e-7 | 1.7e-5 | 5.1e-5 | yes |
+| Panda | ours, `joint_torque` | `euler` | 2.9e-6 | 1.4e-5 | 0 | yes |
+| Panda | native, `joint_pos_delta` | `euler` | 6.7e-4 | 1.2e-1 | 13 | **no** |
+| Panda | native, `joint_pos_abs` | `euler` | 3.9e-2 | 2.3 | 1.7e2 | **no** |
+| Panda | native, `joint_pos_delta` | `implicitfast` | 4.8e-7 | 4.4e-6 | 6.3e-4 | yes |
+| Panda | native, `joint_pos_abs` | `implicitfast` | 6.0e-7 | 5.8e-6 | 8.3e-4 | yes |
+| Panda | ours with kp 4500, kd 450, `joint_pos_delta` | `implicitfast` | 8.3e-7 | 4.4e-6 | 8.6e-4 | yes |
+| UR5e | native, `joint_pos_delta` | `euler` | 6.0e-7 | 2.0e-5 | 3.3e-3 | yes |
+| UR5e | ours, `joint_vel` | `euler` | 1.8e-6 | 3.9e-5 | 2.4e-4 | yes |
+| UR5e | ours, `joint_pos_abs` | `euler` | 9.0e-3 | 2.6e-1 | 1.8 | **no** (floor contact) |
+| UR5e | ours, `joint_torque` | `euler` | 1.6e-4 | 1.4e-3 | 0 | **no** (slightly; floor contact) |
+| UR5e | native, `joint_pos_abs` | `euler` | 1.5e-2 | 1.9 | 3.0e2 | **no** |
+| UR5e | native, `joint_pos_abs` | `implicitfast` | 1.5e-3 | 6.4e-2 | 17 | **no** (floor contact) |
+| Go2 | native (`joint_torque`, plain motors) | `euler` | 3.1e-6 | 4.8e-5 | 2.4e-7 | yes |
+| Go2 | ours, `joint_pos_abs` | `euler` | 9.5e-7 | 1.6e-5 | 1.5e-4 | yes |
+| Go2 | ours, `joint_vel` | `euler` | 2.9e-6 | 6.1e-5 | 4.0e-4 | yes |
 
-Where it is outside the tolerances, the two simulators agree until something amplifies float32 rounding, which is a property of the case, not a unit mismatch:
+Where it is outside the tolerances, the cause is one of these. Each was measured; none is a unit mismatch or a defect of the Warp simulator:
 
-- **Stiff native servos (Panda).** Its native gains are kp 4500 and kd 450. With no contact at all, the error grows from 2e-7 at the first step to 9e-3 by step 6. The same model with kp 60 agrees to 5e-7.
-- **Mesh contacts (UR5e).** With our gains the trajectory agrees to 5e-7 until the arm touches the floor or itself (step 15), and then differs by 1e-3 to 5e-3; the contact sets differ (for example 2 contacts on the CPU, 1 on Warp).
-  `joint_pos_abs` of a native robot also starts by moving to the middle of the range, which causes such contacts.
+- **Stiff servos under an explicit integrator (Panda; UR5e native `joint_pos_abs`).** The Menagerie Panda and UR5e state `implicitfast` in their own `<option>`. `sim.integrator` is the
+  authority and its default is `euler`, so the model's choice is not used (the compile warns when the model's own actuators drive, see [above](#external-robots-on-the-cpu-simulator)).
+  Under `euler` the Panda's own servos (kp 4500, kd 450) amplify any rounding. The float64 CPU simulator, started 1e-7 rad away from the same state, diverges from itself by as much as Warp
+  differs from it (4e-3 against 3e-3 in `qpos` at kp 4500), so the trajectory itself is sensitive. With our gains and kd = kp / 10, `joint_pos_delta`, both agree up to kp 1000 (7e-7)
+  and not from kp 2000 (8e-4). With `sim.integrator="implicitfast"` every Panda case agrees, and `tests/test_menagerie_warp.py` asserts it. The warning does not cover stiff gains of
+  ours (`FixedGains`, `InertiaScaledGains`), which need an implicit integrator just as much.
+- **Floor contact under a hard impact (UR5e).** With our gains (kp 60) the arm cannot hold itself up: it lands on the floor at step 13 with 2 to 3 cm of penetration. Until then the two
+  simulators agree to 5e-7. With contacts disabled in both (`mjDSBL_CONTACT`) the whole run agrees, to 8e-7 in `joint_pos_abs` and 8e-6 in `joint_torque`. At the first contact step both
+  report the same five contacts (the floor against two capsules and a cylinder of the wrist, no mesh), with depths equal to about 1e-5 m; the trajectories then separate in the contact
+  response. A tighter solver (tolerance 1e-10, 500 iterations) changes nothing, and the float64 run is not sensitive here (1e-7 from a perturbed start): this is a difference in how the
+  two simulators handle such a contact, not rounding. `joint_pos_abs` of the native UR5e first swings to the middle of its range and lands on the floor the same way.
 - **A body thrown onto the floor.** A free root in free fall agrees (tested), but once a box and two capsules land and tumble the two simulators diverge: a chaotic contact case.
 - **An undamped servo arm.** A toy arm with kp 100, kd 0 and no armature differs by 3e-2 in 20 steps; adding armature and damping brings it to 3e-7. Parity needs a model that is not marginally stable.
 
