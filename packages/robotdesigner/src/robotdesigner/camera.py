@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .._canon import as_float, as_str, check_keys, within
-from ..errors import ConfigError
+from ._canon import as_float, as_str, check_keys, within
+from .errors import ConfigError
 from .pose import Pose
 
 # Names render() treats as framed views of the whole scene (``robotenv.viz.VIEWS``); a robot camera must not shadow one.

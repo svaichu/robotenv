@@ -4,11 +4,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "robotenv"
-version = "0.2.3"
+version = "0.3.0"
 description = "Robot embodiments as validated, hashable data, instantiated in batched RL environments"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.26"]
+dependencies = ["numpy>=1.26", "robotdesigner>=0.1"]
 
 [project.optional-dependencies]
 env = [
@@ -28,9 +28,17 @@ menagerie = [
 maniskill = ["robotenv[env]", "mani_skill>=3.0,<3.1; python_full_version < '3.13'"]
 # The GRx models are fetched with git on first use (or taken from GRX_ROOT); no library is needed.
 grx = ["robotenv[env]"]
+# The benchmark source is fetched with git on first use (or taken from WORKBENCHMARK_ROOT); it needs pyyaml.
+workbenchmark = ["robotenv[env]", "pyyaml"]
 yaml = ["pyyaml"]
 viz = ["imageio", "imageio-ffmpeg", "pillow"]
 dev = ["pytest", "ruff", "pyyaml"]
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+robotdesigner = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/robotenv"]
@@ -44,4 +52,5 @@ markers = [
     "menagerie: needs the menagerie extra and a model download",
     "maniskill: needs the maniskill extra",
     "grx: needs git and the network (or GRX_ROOT) for the GRx models",
+    "workbenchmark: needs git and the network (or WORKBENCHMARK_ROOT) for the Workbenchmark source",
 ]

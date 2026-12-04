@@ -10,7 +10,7 @@ src/robotenv/
     simulators/   registry, Capabilities, Simulator protocol
         mujoco/   CPU simulator: model compiler, batched sim, MujocoEnv, renderer, scene presets
         warp/     GPU simulator: WarpBatchedSim, WarpEnv
-    tasks/        the task contract (base.py) and one subpackage per provider: empty/, robosuite/
+    tasks/        the task contract (base.py) and one subpackage per provider: empty/, robosuite/, workbenchmark/
     robot/providers/   one subpackage per robot provider: menagerie/ (MuJoCo Menagerie robots, cards.json),
                        maniskill/ (ManiSkill's robots: agent class and URDF to MjSpec, cards.json),
                        grx/ (the GRx humanoids of Wiki-GRx-Models: git fetch, URDF/MJCF to MjSpec, cards.json)
@@ -34,7 +34,7 @@ imported lazily, by `make_env` and by the provider's `build`.
 pip install -e ".[env,robosuite,viz,dev]"      # + ".[warp]" on a machine with an NVIDIA GPU
 ```
 
-Python >= 3.10. Extras: `env` (torch, TorchRL, tensordict, MuJoCo), `robosuite`, `warp`, `viz`, `yaml`, `dev` (pytest, ruff, pyyaml). The lock file `uv.lock` pins one resolution for `uv run`.
+Python >= 3.10. The repository is a uv workspace: `packages/robotdesigner` is the separate `robotdesigner` distribution (`ParametricArm` and friends, numpy only; its tests are in `packages/robotdesigner/tests`, run with `uv run --package robotdesigner --extra dev pytest packages/robotdesigner`), and `robotenv` depends on it. Extras: `env` (torch, TorchRL, tensordict, MuJoCo), `robosuite`, `workbenchmark`, `warp`, `viz`, `yaml`, `dev` (pytest, ruff, pyyaml). The lock file `uv.lock` pins one resolution for `uv run`.
 
 ## Tests
 
@@ -53,6 +53,7 @@ MUJOCO_GL=egl pytest -m render                            # needs an OpenGL cont
 | `menagerie` | the `menagerie` extra and a model download (CI caches the library's cache directory) |
 | `maniskill` | the `maniskill` extra (Python 3.10 to 3.12; no download: the robots tested ship in the wheel) |
 | `grx` | `git` and the network, or `GRX_ROOT` (CI caches the fetched commit) |
+| `workbenchmark` | `git` and the network, or `WORKBENCHMARK_ROOT`, and the `workbenchmark` extra (CI caches the fetched commit) |
 
 CI (`.github/workflows/ci.yml`) runs the unmarked tests on Python 3.10, 3.12 and 3.13, and the robosuite tests (without GPU and render) in a separate job, because robosuite 1.5.x needs the compat layer on current MuJoCo
 and those tests notice when either side changes. Only the tip of a branch is expected to pass.

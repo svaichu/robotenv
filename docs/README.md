@@ -51,6 +51,7 @@ assert (env_cfg.robot.config_hash, env_cfg.env_hash) == (cfg.resolve().robot.con
 |---|---|
 | [`empty/idle`](tasks/empty.md) | the one task the package names |
 | [robosuite scenes](tasks/robosuite.md) | robosuite arenas and objects as tasks, which environments work |
+| [Workbenchmark assembly](tasks/workbenchmark.md) | the Workbenchmark LEGO benchmark's scene, products and scoring as tasks |
 | [Writing a task provider](tasks/writing-a-provider.md) | bring your own tasks, end to end |
 
 ## Robots from a library
@@ -60,6 +61,7 @@ assert (env_cfg.robot.config_hash, env_cfg.env_hash) == (cfg.resolve().robot.con
 | [`menagerie`](robots/menagerie.md) | MuJoCo Menagerie robots as `ExternalRobot`s: `describe`, cards, what is driven and held, spawn pose, licences, which robots run |
 | [`maniskill`](robots/maniskill.md) | ManiSkill's robots as `ExternalRobot`s; ManiSkill is a robot provider only, for now (no tasks, SAPIEN simulates nothing): `describe`, what `spec` builds from a URDF, the integrator to set, the mesh cache, Warp, which robots run |
 | [`grx`](robots/grx.md) | the GRx humanoids as `ExternalRobot`s, standalone (no library, models fetched with git): entries, added actuators and root, `base="fixed"`, licence |
+| [`reduced`](robots/reduced.md) | `robotdesigner.eliminate_joints`: any external robot without its last `k` joints and links; the new end effector, how it refers to the original |
 | [Writing a robot provider](robots/writing-a-robot-provider.md) | bring your own source of robot models, end to end |
 
 ## Working with it

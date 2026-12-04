@@ -2,6 +2,8 @@
 
 Only the cases that agree within the tolerances of ``test_warp_parity.py`` are asserted. The ones that do not are in
 docs/simulators.md with their measured errors and the reason; they are not hidden by loosening a tolerance here.
+Stiff servos are asserted under ``implicitfast``, the integrator the Menagerie models state in their own option: under
+``euler`` the trajectory itself amplifies rounding (the float64 CPU simulator diverges from itself as much).
 """
 
 import warnings
@@ -48,6 +50,18 @@ def check(cfg, device, n, seed=0, scale=0.05, steps=30):
 def test_panda_with_our_gains(device, mode, scale):
     robot, base = config("franka_emika_panda")
     check(base.control(gains=FixedGains(60.0, 6.0), mode=mode, action_scale=scale).resolve(), device, robot.n)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize(
+    "gains,mode,scale",
+    [(None, "joint_pos_delta", 0.05), (None, "joint_pos_abs", None), (FixedGains(4500.0, 450.0), "joint_pos_delta", 0.05)],
+    ids=["native-delta", "native-abs", "kp4500-delta"],
+)
+def test_panda_stiff_servos_agree_under_the_models_own_integrator(device, gains, mode, scale):
+    robot, base = config("franka_emika_panda")
+    base = base.control(mode=mode, action_scale=scale) if gains is None else base.control(gains=gains, mode=mode, action_scale=scale)
+    check(base.sim(integrator="implicitfast").resolve(), device, robot.n)
 
 
 @pytest.mark.parametrize("device", DEVICES)

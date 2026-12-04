@@ -13,6 +13,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from robotdesigner import CameraMount, Pose
+from robotdesigner.camera import cameras_from_dict, check_cameras
+
 from .._canon import (
     HASH_DISPLAY_LENGTH,
     as_float,
@@ -25,8 +28,6 @@ from .._canon import (
 )
 from .._pretty import kv, table
 from ..errors import ConfigError
-from .camera import CameraMount, cameras_from_dict, check_cameras
-from .pose import Pose
 
 ACTUATOR_KINDS = ("position", "torque", "velocity", "mixed")
 
