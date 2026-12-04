@@ -20,7 +20,7 @@ from robotenv.tasks.empty import EmptyParams
 | `params` | the provider's params object. **It is the task**: its class says which provider, its `name` field says which task |
 | `max_episode_steps` | episode length; the environment sets `truncated` after this many steps (Gymnasium's name for a time limit). `>= 1` |
 | `success_tolerance`, `target_region` | the goal of a *goal task* (below); `None` for every other task |
-| `mount` | `Mount(offset)` for a fixed-base arm, `MobileMount(spawn, heading)` for a floating-base robot: the base relative to the scene's mount frame. Target regions are in the robot's base frame and follow it |
+| `mount` | `Mount(offset)` for a fixed-base arm, `MobileMount(spawn, heading)` for a floating-base robot, `MultiMount` for a `MultiRobot`: the base relative to the scene's mount frame. Target regions are in the robot's base frame and follow it |
 
 `task.id` is derived, `"<provider>/<name>"`, and used in messages and logs; it is never stored (the dict holds `provider` and `params.name`).
 
@@ -45,7 +45,10 @@ config puts any embodiment in the same place in every scene:
   (a yaw in radians about the frame's +z; 0 faces the frame's +x). `spawn` may also be `(x, y, z)`: `z` is added to the robot's own home height, so the robot
   can start in the air. A `Mount` on a floating-base robot, or a `MobileMount` on a fixed-base one, is an error at `task.mount`.
 
-`snapped(robot)` is the mount that fits a robot (`Mount()` or `MobileMount()`): `.task(mount=snapped(robot))` is what a script over many robots writes.
+- `MultiMount({name: mount})`, for a [`MultiRobot`](robot.md#multirobot-several-robots-in-one-environment): one `Mount` or `MobileMount` per member, under the member's name and in the members' order. Each member has its own base, so
+  `world_mount(cfg)` raises for it (use `world_mounts(cfg)`), and a goal task, whose target region is in one robot's base frame, rejects it for now.
+
+`snapped(robot)` is the mount that fits a robot (`Mount()`, `MobileMount()`, or a `MultiMount` of those): `.task(mount=snapped(robot))` is what a script over many robots writes.
 
 `world_mount(cfg)` (`cfg` an `EnvConfig` or a `TaskConfig`) is the only place that composes them: `T_world_base = T_frame @ T_mount`. The simulators, `viz` and the
 kinematics oracle all use it. A `Pose` at `task.mount` (the old absolute form) is rejected with a message that shows the replacement; it cannot be converted without

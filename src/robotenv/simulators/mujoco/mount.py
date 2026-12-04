@@ -18,7 +18,7 @@ from ...config.mount import mount_in
 from ...errors import ConfigError
 from .scenes import apply_scene
 
-__all__ = ["POSE_ATOL", "marker_pose", "resolve_world_mount"]
+__all__ = ["POSE_ATOL", "marker_pose", "resolve_frame", "resolve_world_mount"]
 
 POSE_ATOL = 1e-6  # m for the position, and for each component of the quaternion (sign aside)
 
@@ -52,6 +52,12 @@ def _agree(a: Pose, b: Pose) -> bool:
 def resolve_world_mount(cfg: EnvConfig, scene_hook=None, mount_site: str | None = None) -> Pose:
     """``frame @ mount``, where ``frame`` is the marker's world pose when the task has a marker (checked against the
     provider's ``mount_frame``) and the provider's frame otherwise."""
+    return mount_in(resolve_frame(cfg, scene_hook, mount_site), cfg.task.mount)
+
+
+def resolve_frame(cfg: EnvConfig, scene_hook=None, mount_site: str | None = None) -> Pose:
+    """The scene's mount frame in the world: the marker's pose when the task has one (checked against the provider's
+    ``mount_frame``), else the provider's frame. A ``MultiRobot`` composes each member's mount with it."""
     frame = scene_frame(cfg)
     if mount_site is not None:
         found = marker_pose(cfg, scene_hook, mount_site)
@@ -62,4 +68,4 @@ def resolve_world_mount(cfg: EnvConfig, scene_hook=None, mount_site: str | None 
                 f"{frame.to_dict()}: viz and the kinematics oracle use the second, the simulator the first",
             )
         frame = found
-    return mount_in(frame, cfg.task.mount)
+    return frame

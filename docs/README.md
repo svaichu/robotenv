@@ -33,7 +33,7 @@ assert (env_cfg.robot.config_hash, env_cfg.env_hash) == (cfg.resolve().robot.con
 
 | page | covers |
 |---|---|
-| [Robot](configs/robot.md) | `ParametricArm`, `chain()`, the gripper, `ExternalRobot` and robot providers, hashing, forward kinematics |
+| [Robot](configs/robot.md) | `ParametricArm`, `chain()`, the gripper, `ExternalRobot`, `MultiRobot` and robot providers, hashing, forward kinematics |
 | [Control](configs/control.md) | `ControlConfig`: modes, gains, action scaling |
 | [Task](configs/task.md) | `TaskConfig`: params, episode length, mount, goal regions, where tasks come from |
 | [Simulation](configs/sim.md) | `SimConfig`, scenes, `MujocoOptions`, `WarpOptions` |

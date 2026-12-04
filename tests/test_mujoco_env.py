@@ -141,9 +141,9 @@ def test_own_reachable_targets_are_reachable():
 
 def test_action_mapping_modes():
     pos = make_env(make_cfg(num_envs=1))
-    assert np.allclose(pos._scale, 2.0) and np.allclose(pos._offset, 0.0)
+    assert np.allclose(pos._blocks[0].scale, 2.0) and np.allclose(pos._blocks[0].offset, 0.0)  # one robot: one action block
     tq = make_env(make_cfg(num_envs=1, mode="joint_torque"))
-    assert np.allclose(tq._scale, 50.0)
+    assert np.allclose(tq._blocks[0].scale, 50.0)
     check_env_specs(tq)
 
 

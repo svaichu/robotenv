@@ -49,6 +49,9 @@ class RobotInterface:
     home_root: Pose | None = None  # the root body at home in the world: mount composed with ``ExternalRobot.home_root``
     reset_qpos: np.ndarray | None = None  # (nq,) the state of the model at reset: the keyframe, mapped onto this model
     held_ctrl: np.ndarray | None = None  # (nu,) ctrl of the actuators that are not driven (the keyframe's), 0 where driven
+    # A ``MultiRobot``: ``(name, interface)`` of each member, in order, with ids in the combined model. The fields above
+    # then concatenate the members' joints; ``mount`` is the world frame and ``ee_site_id`` / gripper fields are per member.
+    members: tuple[tuple[str, RobotInterface], ...] | None = None
 
     @property
     def has_gripper(self) -> bool:
@@ -56,8 +59,18 @@ class RobotInterface:
 
     @property
     def action_dim(self) -> int:
-        """Joint commands plus one gripper command when there is a gripper."""
+        """Joint commands plus one gripper command when there is a gripper; for a ``MultiRobot`` each member's block."""
+        if self.members is not None:
+            return sum(i.action_dim for _, i in self.members)
         return self.n + (1 if self.has_gripper else 0)
+
+    def member(self, name: str) -> RobotInterface:
+        if self.members is None:
+            raise KeyError("one robot has no members")
+        for key, iface in self.members:
+            if key == name:
+                return iface
+        raise KeyError(f"no member {name!r}; the members are {[k for k, _ in self.members]}")
 
 
 @dataclass(frozen=True)
@@ -173,20 +186,26 @@ def _build_spec(cfg: EnvConfig, kp: list[float], kd: list[float], scene_hook=Non
     return spec
 
 
-def compile_robot(cfg: EnvConfig, scene_hook=None, mount_site: str | None = None) -> CompiledRobot:
+def compile_robot(cfg: EnvConfig, scene_hook=None, mount_site: str | None = None, mount: Pose | None = None) -> CompiledRobot:
     """Compile ``cfg.robot`` into a model. ``scene_hook(spec)``, if given, adds the task's scene elements to the spec;
-    ``mount_site`` names the marker it adds for the scene's mount frame (``TaskImpl.mount_site()``), where the base is snapped."""
+    ``mount_site`` names the marker it adds for the scene's mount frame (``TaskImpl.mount_site()``), where the base is snapped.
+    ``mount``, if given, is the base in the world as already resolved (a member of a ``MultiRobot``: ``compile_multi``)."""
+    if type(cfg.robot).__name__ == "MultiRobot":
+        from .multi import compile_multi
+
+        return compile_multi(cfg, scene_hook, mount_site)
     if type(cfg.robot).__name__ == "ExternalRobot":
         from .external import compile_external
 
-        return compile_external(cfg, scene_hook, mount_site)
+        return compile_external(cfg, scene_hook, mount_site, mount)
     arm = cfg.robot
     n = arm.n
     control = cfg.control
     if control.mode not in SUPPORTED_MODES:
         raise NotImplementedError(f"control mode {control.mode!r} is not compiled")
 
-    mount = resolve_world_mount(cfg, scene_hook, mount_site)
+    if mount is None:
+        mount = resolve_world_mount(cfg, scene_hook, mount_site)
     gains = control.gains
     if isinstance(gains, FixedGains):
         kp, kd = _per_joint(gains.kp, n), _per_joint(gains.kd, n)

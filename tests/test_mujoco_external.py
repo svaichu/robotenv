@@ -317,7 +317,7 @@ def test_a_model_that_asks_for_an_implicit_integrator_says_so_under_an_explicit_
 def test_capabilities_list_the_external_kind():
     from robotenv.simulators import get_simulator
 
-    assert get_simulator("mujoco").capabilities().robot_kinds == frozenset({"parametric", "external"})
+    assert get_simulator("mujoco").capabilities().robot_kinds == frozenset({"parametric", "external", "multi"})
 
 
 def test_parametric_compile_still_works_next_to_an_external_one(arm3):

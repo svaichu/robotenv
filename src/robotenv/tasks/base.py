@@ -24,6 +24,10 @@ class SimView(Protocol):
     """What a task engine side may use of the simulation. Implemented by the batched simulation of each simulator.
 
     Tensors returned are float32 on ``device``; a task keeps its own per-env state there too.
+
+    A ``MultiRobot`` (CPU simulator; a provider opts in with ``supports_multi_robot``) has one base per member:
+    ``sim.member(name)`` is a ``SimView`` of that member (its ``iface``; the frame ``"base"`` is its own base), and on the
+    whole sim ``base_frame()`` and the frame ``"base"`` raise. ``sim.member_names`` lists the members in order.
     """
 
     num_envs: int

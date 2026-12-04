@@ -163,3 +163,101 @@ class ControlConfig:
             gains=within("gains", gains_from_dict, d["gains"]),
             action_scale=d["action_scale"],
         )
+
+
+@dataclass(frozen=True, slots=True)
+class MultiControl:
+    """The control of each member of a :class:`~robotenv.robot.MultiRobot`: one :class:`ControlConfig` per member name,
+    in the order of the members. ``controls`` is a mapping ``{name: ControlConfig}`` (kept in order) or a sequence of
+    ``(name, ControlConfig)`` pairs; it is stored as a tuple of pairs. A member's action block is its joints in its own
+    mode, scaled by its own ``action_scale``. A single ``ControlConfig`` on a ``MultiRobot`` applies to every member."""
+
+    controls: tuple[tuple[str, ControlConfig], ...]
+
+    def __post_init__(self):
+        raw = self.controls
+        if isinstance(raw, Mapping):
+            raw = tuple(raw.items())
+        elif isinstance(raw, (str, bytes)) or not hasattr(raw, "__iter__"):
+            raise ConfigError("controls", "expected a mapping {name: ControlConfig} or a sequence of (name, ControlConfig) pairs")
+        pairs = []
+        for i, item in enumerate(raw):
+            if not isinstance(item, (tuple, list)) or len(item) != 2:
+                raise ConfigError(f"controls[{i}]", "expected a (name, ControlConfig) pair")
+            name, control = item
+            if not isinstance(name, str) or not name.isidentifier():
+                raise ConfigError(f"controls[{i}]", f"the name must be an identifier, got {name!r}")
+            if not isinstance(control, ControlConfig):
+                raise ConfigError(f"controls.{name}", f"expected a ControlConfig, got {type(control).__name__}")
+            pairs.append((name, control))
+        if len(pairs) < 2:
+            raise ConfigError("controls", f"a MultiControl needs at least two controls, got {len(pairs)}")
+        names = [n for n, _ in pairs]
+        for i, n in enumerate(names):
+            if n in names[:i]:
+                raise ConfigError(f"controls[{i}]", f"duplicate member name {n!r}")
+        object.__setattr__(self, "controls", tuple(pairs))
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(n for n, _ in self.controls)
+
+    @property
+    def modes(self) -> tuple[str, ...]:
+        return tuple(c.mode for _, c in self.controls)
+
+    def __getitem__(self, name: str) -> ControlConfig:
+        for key, control in self.controls:
+            if key == name:
+                return control
+        raise KeyError(f"no control for {name!r}; the members are {list(self.names)}")
+
+    def __iter__(self):
+        """The member names, in order (as a mapping iterates its keys)."""
+        return iter(self.names)
+
+    def __len__(self) -> int:
+        return len(self.controls)
+
+    def __contains__(self, name: object) -> bool:
+        return name in self.names
+
+    def _oneline(self) -> str:
+        def one(c: ControlConfig) -> str:
+            scale = "" if c.action_scale is None else f", action_scale={c.action_scale}"
+            return f"ControlConfig({c.mode!r}, {c.gains!r}{scale})"
+
+        return "MultiControl(" + ", ".join(f"{n}={one(c)}" for n, c in self.controls) + ")"
+
+    def __repr__(self) -> str:
+        lines = ["MultiControl"]
+        for name, control in self.controls:
+            lines.append(f"  {name}:")
+            lines += [f"    {line}" for line in repr(control).splitlines()[1:]]
+        return "\n".join(lines)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": "multi_control", "controls": [{"name": n, "control": c.to_dict()} for n, c in self.controls]}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> MultiControl:
+        check_keys(d, {"controls"}, "", optional={"kind"})
+        controls = d["controls"]
+        if isinstance(controls, (str, bytes, Mapping)) or not hasattr(controls, "__iter__"):
+            raise ConfigError("controls", "expected a list of {name, control}")
+        pairs = []
+        for i, c in enumerate(controls):
+            check_keys(c, {"name", "control"}, f"controls[{i}]")
+            pairs.append((c["name"], within(f"controls[{i}].control", ControlConfig.from_dict, c["control"])))
+        return cls(controls=tuple(pairs))
+
+
+def control_from_dict(d: Any) -> ControlConfig | MultiControl:
+    """A ``ControlConfig``, or a ``MultiControl`` when the dict says ``"kind": "multi_control"`` (or has ``controls``)."""
+    if not isinstance(d, Mapping):
+        raise ConfigError("", f"expected a mapping, got {type(d).__name__}")
+    if d.get("kind") == "multi_control" or ("controls" in d and "kind" not in d):
+        return MultiControl.from_dict(d)
+    if "kind" in d:
+        raise ConfigError("kind", f"unknown control kind {d['kind']!r}; a ControlConfig has no kind, a MultiControl 'multi_control'")
+    return ControlConfig.from_dict(d)

@@ -17,13 +17,13 @@ from typing import Any, Mapping, Sequence
 
 from .._canon import check_keys, within
 from .._pretty import fmt, indent, kv, oneline, pre_html
-from .control import CONTROL_MODES, NATIVE_MODES, ControlConfig, FixedGains, NativeGains
+from .control import CONTROL_MODES, NATIVE_MODES, ControlConfig, FixedGains, MultiControl, NativeGains, control_from_dict
 from .defaults import DEFAULTS, DEFAULTS_VERSION
 from .env import EnvConfig
 from ..errors import ConfigError, Problem
 from .providers import get_task_provider
 from .robot_providers import get_robot_provider
-from ..robot import CameraMount, ExternalRobot, ParametricArm, Pose, ToolSpec, TwoFingerGripper, robot_from_dict
+from ..robot import CameraMount, ExternalRobot, MultiRobot, ParametricArm, Pose, ToolSpec, TwoFingerGripper, robot_from_dict
 from .sim import SIMULATOR_OPTIONS, SimConfig
 from .specs import NOT_SET, Chain
 from .mount import Mount, snapped
@@ -62,9 +62,32 @@ def _default_options(simulator: str) -> Any:
 
 
 _SECTIONS = ("robot", "control", "task", "sim")
-_READY = (ParametricArm, ExternalRobot)  # a ready robot: it replaces the section, no Chain fields apply to it
+_READY = (ParametricArm, ExternalRobot, MultiRobot)  # a ready robot: it replaces the section, no Chain fields apply to it
 _CHAIN_FIELDS = tuple(f.name for f in fields(Chain))
 _PAIRS = (("link_length", "total_length"), ("mass", "total_mass"))
+
+
+def _resolve_control(robots, values: dict[str, Any], written) -> tuple[dict[str, Any], dict[str, str]]:
+    """The control of ``robots`` driven together: native gains when every one is an external robot and the gains were
+    not written, and then the default mode when it fits all their actuators, else the first mode that does."""
+    sources: dict[str, str] = {}
+    if not all(isinstance(r, ExternalRobot) for r in robots):  # a parametric arm has no actuators of its own
+        return values, sources
+    if "control.gains" not in written:
+        values["gains"], sources["gains"] = NativeGains(), "default (robot)"
+        fits = tuple(m for m in CONTROL_MODES if all(m in NATIVE_MODES[r.actuator_kind] for r in robots))
+        if "control.mode" not in written and fits and values["mode"] not in fits:
+            values["mode"], sources["mode"] = next(m for m in CONTROL_MODES if m in fits), "default (robot)"
+    return values, sources
+
+
+def _license_of(robot: Any) -> str | None:
+    if not isinstance(robot, ExternalRobot):
+        return None
+    try:
+        return getattr(get_robot_provider(robot.provider), "license")(robot.name)  # noqa: B009
+    except Exception:  # no such method, library missing, unknown robot: nothing to show
+        return None
 
 
 def _jsonable(v: Any) -> Any:
@@ -111,8 +134,7 @@ class BaseEnvConfig:
         provider, name = d["task"]["provider"], d["task"]["name"]
         params_cls = get_task_provider(provider).params_class(name)
         self._robot: Chain | ParametricArm | ExternalRobot = Chain(**d["robot"])
-        self._control = {"mode": d["control"]["mode"], "gains": FixedGains(d["control"]["kp"], d["control"]["kd"]),
-                         "action_scale": d["control"]["action_scale"]}
+        self._control: dict[str, Any] | MultiControl = self._default_control()
         self._task = {"params": params_cls(name=name), "max_episode_steps": d["task"]["max_episode_steps"], "success_tolerance": None,
                       "target_region": None, "mount": Mount()}
         self._sim = {k: d["sim"][k] for k in _SIM_FIELDS if k != "options"}
@@ -134,7 +156,7 @@ class BaseEnvConfig:
 
     def robot(self, robot: Any = NOT_SET, **fields_: Any) -> "BaseEnvConfig":
         """Refine the robot. ``robot`` is a :class:`Chain` (written fields change, the rest carries), a ready
-        ``ParametricArm`` or ``ExternalRobot`` (a fixed robot: it replaces the section) or omitted; keywords are fields
+        ``ParametricArm``, ``ExternalRobot`` or ``MultiRobot`` (a fixed robot: it replaces the section) or omitted; keywords are fields
         of ``Chain``."""
         allowed = [f.name for f in fields(Chain)]
         _check_keys("robot", fields_, allowed)
@@ -145,7 +167,7 @@ class BaseEnvConfig:
             written = {w for w in written if not w.startswith("robot")} | {"robot"}
             return self._copy(robot=robot, written=frozenset(written))
         if robot is not NOT_SET and not isinstance(robot, Chain):
-            raise ConfigError("robot", f"expected a Chain, a ParametricArm or an ExternalRobot, got {type(robot).__name__}")
+            raise ConfigError("robot", f"expected a Chain, a ParametricArm, an ExternalRobot or a MultiRobot, got {type(robot).__name__}")
         if isinstance(self._robot, Chain):
             base = self._robot
         else:  # a fixed robot is replaced by the default chain with the written fields on top
@@ -160,16 +182,31 @@ class BaseEnvConfig:
         return self._copy(robot=merged, written=frozenset(written))
 
     def control(self, control: Any = NOT_SET, **fields_: Any) -> "BaseEnvConfig":
-        """Refine the control: keywords ``mode``, ``gains``, ``action_scale``, or a whole ``ControlConfig``."""
+        """Refine the control: keywords ``mode``, ``gains``, ``action_scale``, or a whole ``ControlConfig``; or a
+        ``MultiControl`` (one ``ControlConfig`` per member of a ``MultiRobot``), which replaces the section. Keywords after
+        a ``MultiControl`` start again from the default control."""
         _check_keys("control", fields_, _CONTROL_FIELDS)
-        values = dict(self._control)
+        if isinstance(control, MultiControl):
+            if fields_:
+                raise ConfigError("control", "a MultiControl cannot be combined with keywords: set them in its ControlConfigs")
+            written = {w for w in self._written if not w.startswith("control")} | {"control"}
+            return self._copy(control=control, written=frozenset(written))
+        written = self._written
+        if isinstance(self._control, MultiControl):  # keywords on top of the default control, as for a fixed robot
+            written = frozenset(w for w in written if not w.startswith("control"))
+        values = dict(self._default_control() if isinstance(self._control, MultiControl) else self._control)
         changed = dict(fields_)
         if control is not NOT_SET:
             if not isinstance(control, ControlConfig):
-                raise ConfigError("control", f"expected a ControlConfig, got {type(control).__name__}")
+                raise ConfigError("control", f"expected a ControlConfig or a MultiControl, got {type(control).__name__}")
             changed = {**{k: getattr(control, k) for k in _CONTROL_FIELDS}, **changed}
         values.update(changed)
-        return self._copy(control=values, written=self._written | {f"control.{k}" for k in changed})
+        return self._copy(control=values, written=written | {f"control.{k}" for k in changed})
+
+    @staticmethod
+    def _default_control() -> dict[str, Any]:
+        d = DEFAULTS["control"]
+        return {"mode": d["mode"], "gains": FixedGains(d["kp"], d["kd"]), "action_scale": d["action_scale"]}
 
     def task(self, params: Any = NOT_SET, **fields_: Any) -> "BaseEnvConfig":
         """Refine the task: a provider's params object (it is the task), keywords ``max_episode_steps``, ``success_tolerance``,
@@ -208,22 +245,33 @@ class BaseEnvConfig:
 
     def _mount(self):
         """The mount: the one written, else the one that snaps the robot onto the scene's frame (``Mount()`` for a
-        fixed-base robot, ``MobileMount()`` for a floating-base one)."""
+        fixed-base robot, ``MobileMount()`` for a floating-base one, a ``MultiMount`` of those for a ``MultiRobot``)."""
         return self._task["mount"] if "task.mount" in self._written else snapped(self._robot)
 
     def _resolved_control(self) -> tuple[dict[str, Any], dict[str, str]]:
         """The control values and, for those the robot decided, the source ``default (robot)``. An external robot whose
         gains were not written is driven by its own actuators (``NativeGains``), and an unwritten mode is the default
-        mode when it fits the actuators, else the first mode that does."""
-        values, sources = dict(self._control), {}
-        if not isinstance(self._robot, ExternalRobot):
-            return values, sources
-        if "control.gains" not in self._written:
-            values["gains"], sources["gains"] = NativeGains(), "default (robot)"
-            fits = NATIVE_MODES[self._robot.actuator_kind]
-            if "control.mode" not in self._written and fits and values["mode"] not in fits:
-                values["mode"], sources["mode"] = next(m for m in CONTROL_MODES if m in fits), "default (robot)"
-        return values, sources
+        mode when it fits the actuators, else the first mode that does. For a ``MultiRobot`` the members decide
+        together (one control for all); ``_resolved_member_controls`` resolves them one by one."""
+        robots = self._robot.robots if isinstance(self._robot, MultiRobot) else (self._robot,)
+        return _resolve_control(robots, dict(self._control), self._written)
+
+    def _resolved_member_controls(self) -> MultiControl | None:
+        """For a ``MultiRobot`` with no control written: each member resolved as if it were alone. ``None`` when that
+        gives every member the same control (one ``ControlConfig`` then serves all) or does not apply."""
+        if not isinstance(self._robot, MultiRobot) or isinstance(self._control, MultiControl):
+            return None
+        if any(w.startswith("control") for w in self._written):
+            return None
+        each = [(name, _resolve_control((r,), dict(self._control), self._written)[0]) for name, r in self._robot.members]
+        if all(values == each[0][1] for _, values in each):
+            return None
+        return MultiControl(tuple((name, ControlConfig(**values)) for name, values in each))
+
+    def _control_config(self) -> ControlConfig | MultiControl:
+        if isinstance(self._control, MultiControl):
+            return self._control
+        return self._resolved_member_controls() or ControlConfig(**self._resolved_control()[0])
 
     def _build(self) -> tuple[list[Problem], EnvConfig | None]:
         problems: list[Problem] = []
@@ -239,7 +287,7 @@ class BaseEnvConfig:
                 problems.append(Problem(section, f"{type(e).__name__}: {e}"))
 
         attempt("robot", lambda: self._robot if isinstance(self._robot, _READY) else self._robot.arm())
-        attempt("control", lambda: ControlConfig(**self._resolved_control()[0]))
+        attempt("control", self._control_config)
 
         def task():
             return TaskConfig(**{**self._task, "mount": self._mount()})
@@ -297,8 +345,11 @@ class BaseEnvConfig:
         sim = {k: self._sim[k] for k in _SIM_FIELDS if k != "options"}
         if self._sim["options"] is not NOT_SET:
             sim["options"] = self._sim["options"].to_dict()
-        control = {"mode": self._control["mode"], "gains": _jsonable(self._control["gains"]),
-                   "action_scale": self._control["action_scale"]}
+        if isinstance(self._control, MultiControl):
+            control = self._control.to_dict()
+        else:
+            control = {"mode": self._control["mode"], "gains": _jsonable(self._control["gains"]),
+                       "action_scale": self._control["action_scale"]}
         return {"defaults_version": DEFAULTS_VERSION, "robot": robot, "control": control, "task": task, "sim": sim}
 
     @classmethod
@@ -326,6 +377,8 @@ class BaseEnvConfig:
                     base.pop("options")  # the options of the simulator written, or its defaults
                 if section == "robot":
                     base = {}  # a chain is merged onto the default chain, an arm stands alone
+                if section == "control" and (given.get("kind") == "multi_control" or "controls" in given):
+                    base = {}  # a MultiControl stands alone
                 cfg = cfg._with_section(section, {**base, **given}, merge_chain=True)
         return cfg._with_written(cfg._diff_paths())
 
@@ -339,12 +392,12 @@ class BaseEnvConfig:
     def _with_section(self, section: str, d: Mapping[str, Any], merge_chain: bool = False) -> "BaseEnvConfig":
         """The config with ``section`` replaced by what the dict ``d`` says (validated by the section's own classes)."""
         if section == "robot":
-            if d.get("kind", "chain") in ("parametric_arm", "external_robot"):
+            if d.get("kind", "chain") in ("parametric_arm", "external_robot", "multi_robot"):
                 return self._copy(robot=within("robot", robot_from_dict, d))
             check_keys(d, set(), "robot", optional={"kind", *_CHAIN_FIELDS})
             if d.get("kind", "chain") != "chain":
                 raise ConfigError(
-                    "robot.kind", f"unknown kind {d['kind']!r}; expected 'chain', 'parametric_arm' or 'external_robot'"
+                    "robot.kind", f"unknown kind {d['kind']!r}; expected 'chain', 'parametric_arm', 'external_robot' or 'multi_robot'"
                 )
             given = {}
             for k, v in d.items():
@@ -367,7 +420,9 @@ class BaseEnvConfig:
             spec = Chain(**given)
             return self._copy(robot=Chain(**DEFAULTS["robot"]).merge(spec) if merge_chain else spec)
         if section == "control":
-            c = within("control", ControlConfig.from_dict, d)
+            c = within("control", control_from_dict, d)
+            if isinstance(c, MultiControl):
+                return self._copy(control=c)
             return self._copy(control={k: getattr(c, k) for k in _CONTROL_FIELDS})
         if section == "task":
             check_keys(d, {"provider", "params", "max_episode_steps", "success_tolerance", "target_region"}, "task", {"mount"})
@@ -512,8 +567,14 @@ class BaseEnvConfig:
             out.append(("robot", self._robot, "set"))
         else:
             out += [(f"robot.{n}", getattr(self._robot, n), src(f"robot.{n}")) for n in self._robot.written()]
-        control, by_robot = self._resolved_control() if resolved else (self._control, {})
-        out += [(f"control.{k}", control[k], by_robot.get(k) or src(f"control.{k}")) for k in _CONTROL_FIELDS]
+        each = self._resolved_member_controls() if resolved else None
+        if isinstance(self._control, MultiControl):
+            out.append(("control", self._control, "set"))
+        elif each is not None:
+            out.append(("control", each, "default (robot)"))
+        else:
+            control, by_robot = self._resolved_control() if resolved else (self._control, {})
+            out += [(f"control.{k}", control[k], by_robot.get(k) or src(f"control.{k}")) for k in _CONTROL_FIELDS]
         out.append(("task.params", self._task["params"], src("task.params")))
         for k in _TASK_FIELDS:
             value = self._mount() if k == "mount" and resolved else self._task[k]
@@ -522,13 +583,13 @@ class BaseEnvConfig:
         return out
 
     def _robot_license(self) -> str | None:
-        """The licence of an external robot's model, if its provider reports one (``license(name)``)."""
-        if not isinstance(self._robot, ExternalRobot):
-            return None
-        try:
-            return getattr(get_robot_provider(self._robot.provider), "license")(self._robot.name)  # noqa: B009
-        except Exception:  # no such method, library missing, unknown robot: nothing to show
-            return None
+        """The licence of an external robot's model, if its provider reports one (``license(name)``). For a
+        ``MultiRobot``: ``name: licence`` for each external member that has one."""
+        if isinstance(self._robot, MultiRobot):
+            found = [(name, _license_of(r)) for name, r in self._robot.members]
+            found = [f"{name}: {lic}" for name, lic in found if lic is not None]
+            return "; ".join(found) or None
+        return _license_of(self._robot)
 
     def _render(self, rows: list[tuple[str, Any, str]]) -> str:
         width = max(len(p) for p, _, _ in rows)

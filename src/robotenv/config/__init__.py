@@ -2,7 +2,7 @@
 
 from . import kinematics
 from .base_env import BaseEnvConfig
-from .control import CONTROL_MODES, ControlConfig, FixedGains, InertiaScaledGains, NativeGains
+from .control import CONTROL_MODES, ControlConfig, FixedGains, InertiaScaledGains, MultiControl, NativeGains, control_from_dict
 from .env import EnvConfig
 from ..errors import ConfigError, Problem
 from .providers import (
@@ -19,7 +19,7 @@ from .robot_providers import (
     register_robot_provider,
     unregister_robot_provider,
 )
-from .mount import MobileMount, Mount, scene_frame, snapped, world_mount
+from .mount import MobileMount, Mount, MultiMount, scene_frame, snapped, world_mount, world_mounts
 from .sweep import Family
 from .specs import NOT_SET, Chain
 from .sim import INTEGRATORS, MujocoOptions, SimConfig, WarpOptions, register_simulator_options
@@ -30,6 +30,7 @@ from ..robot import (
     EndEffectorRef,
     ExternalJoint,
     ExternalRobot,
+    MultiRobot,
     robot_from_dict,
     TwoFingerGripper,
     chain,
@@ -92,4 +93,9 @@ __all__ = [
     "scene_frame",
     "snapped",
     "world_mount",
+    "world_mounts",
+    "MultiControl",
+    "MultiMount",
+    "control_from_dict",
+    "MultiRobot",
 ]
