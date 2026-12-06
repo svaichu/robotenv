@@ -85,6 +85,11 @@ PROVIDER = MyTasks()
 
 `validate` returns `Problem(path, message)` items; `make_env` collects them with the simulator's own and raises one error listing everything.
 
+A task written for one robot reads one base frame and one end effector, so `make_env` rejects a
+[`MultiRobot`](../configs/robot.md#multirobot-several-robots-in-one-environment) for it. A provider whose tasks run several robots says so with the class
+attribute `supports_multi_robot = True`, and its engine side addresses each member through `sim.member(name)`
+([simulators](../simulators.md#several-robots-on-the-cpu-simulator)).
+
 ## 3. Register it
 
 Three ways ([sources and precedence](../configs/task.md#where-tasks-come-from)): a subpackage of `robotenv.tasks` exposing `PROVIDER`; an entry point of another package,

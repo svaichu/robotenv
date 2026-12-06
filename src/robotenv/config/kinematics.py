@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..errors import ConfigError
-from ..robot import ExternalRobot, ParametricArm, Pose
+from ..robot import ExternalRobot, MultiRobot, ParametricArm, Pose
 
 
 @dataclass(frozen=True)
@@ -74,6 +74,15 @@ def _forward_batch(arm: ParametricArm, q: np.ndarray, base: Pose | None = None):
     return np.stack(links, axis=1), np.stack(tips, axis=1), ee
 
 
+def _one_robot(robot, fn: str) -> None:
+    """Kinematics are per robot: a ``MultiRobot`` is answered member by member (``robot[name]``)."""
+    if isinstance(robot, MultiRobot):
+        raise TypeError(
+            f"{fn}() works on one robot; a MultiRobot has the members {list(robot.names)}: pass robot[name] "
+            "(and that member's mount, world_mounts(cfg)[name], as base)"
+        )
+
+
 def _oracle(robot: ExternalRobot):
     from .robot_providers import get_robot_provider
 
@@ -104,6 +113,7 @@ def forward(arm: ParametricArm, q, base: Pose | None = None) -> FK:
 def forward_ee_batch(arm: ParametricArm | ExternalRobot, q_batch, base: Pose | None = None) -> np.ndarray:
     """End-effector positions, ``(B, n) -> (B, 3)``: in the world frame when ``base`` is the mount of the robot, in the
     robot's base frame when it is ``None``. An ``ExternalRobot`` answers through its robot provider."""
+    _one_robot(arm, "forward_ee_batch")
     if isinstance(arm, ExternalRobot):
         return np.asarray(_oracle(arm).forward_ee_batch(q_batch, base), dtype=float)
     return _forward_batch(arm, q_batch, base)[2][:, :3, 3]
@@ -112,6 +122,7 @@ def forward_ee_batch(arm: ParametricArm | ExternalRobot, q_batch, base: Pose | N
 def sample_joint_positions(arm: ParametricArm | ExternalRobot, num: int, rng: np.random.Generator) -> np.ndarray:
     """``(num, n)`` samples, uniform in each joint range and in ``[-pi, pi]`` for unlimited joints. An
     ``ExternalRobot`` answers through its robot provider."""
+    _one_robot(arm, "sample_joint_positions")
     if isinstance(arm, ExternalRobot):
         return np.asarray(_oracle(arm).sample_joint_positions(num, rng), dtype=float)
     lo = np.empty(arm.n)

@@ -222,7 +222,7 @@ def test_env_config_with_an_external_robot_round_trips_and_hashes():
     back = EnvConfig.from_dict(json.loads(json.dumps(cfg.to_dict())))
     assert back == cfg and back.env_hash == cfg.env_hash
     assert replace(cfg, robot=ext(source="other")).env_hash != cfg.env_hash
-    assert err(EnvConfig, robot="arm", control=cfg.control, task=cfg.task, sim=cfg.sim).reason == "expected ParametricArm or ExternalRobot"
+    assert err(EnvConfig, robot="arm", control=cfg.control, task=cfg.task, sim=cfg.sim).reason == "expected ParametricArm or ExternalRobot or MultiRobot"
 
 
 # --- the builder -------------------------------------------------------------------------------

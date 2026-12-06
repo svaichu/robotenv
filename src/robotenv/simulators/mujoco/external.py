@@ -303,14 +303,15 @@ def _scene_options_win():
         mujoco.set_mju_user_warning(previous)
 
 
-def compile_external(cfg: EnvConfig, scene_hook=None, mount_site: str | None = None) -> CompiledRobot:
+def compile_external(cfg: EnvConfig, scene_hook=None, mount_site: str | None = None, mount: Pose | None = None) -> CompiledRobot:
     with _scene_options_win():
-        return _compile_external(cfg, scene_hook, mount_site)
+        return _compile_external(cfg, scene_hook, mount_site, mount)
 
 
-def _compile_external(cfg: EnvConfig, scene_hook=None, mount_site: str | None = None) -> CompiledRobot:
+def _compile_external(cfg: EnvConfig, scene_hook=None, mount_site: str | None = None, mount: Pose | None = None) -> CompiledRobot:
     robot: ExternalRobot = cfg.robot
-    mount = resolve_world_mount(cfg, scene_hook, mount_site)
+    if mount is None:
+        mount = resolve_world_mount(cfg, scene_hook, mount_site)
     control = cfg.control
     own_actuators = isinstance(control.gains, (FixedGains, InertiaScaledGains))
     if own_actuators and control.mode not in SUPPORTED_MODES:

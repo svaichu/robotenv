@@ -19,12 +19,48 @@ INTEGRATORS = ("euler", "implicit", "implicitfast", "rk4")
 _DEVICE = re.compile(r"cpu|cuda:\d+")
 
 
+def check_self_collision(value: Any) -> bool | tuple[tuple[str, bool], ...]:
+    """``self_collision`` as stored: a bool, or (for a ``MultiRobot``) ``{member name: bool}`` as a tuple of pairs."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, Mapping):
+        value = tuple(value.items())
+    if isinstance(value, (str, bytes)) or not hasattr(value, "__iter__"):
+        raise ConfigError("self_collision", "expected a bool, or {member name: bool} for a MultiRobot")
+    pairs = []
+    for i, item in enumerate(value):
+        if not isinstance(item, (tuple, list)) or len(item) != 2:
+            raise ConfigError(f"self_collision[{i}]", "expected a (member name, bool) pair")
+        name, on = item
+        if not isinstance(name, str) or not name.isidentifier():
+            raise ConfigError(f"self_collision[{i}]", f"the name must be a member name, got {name!r}")
+        if name in (n for n, _ in pairs):
+            raise ConfigError(f"self_collision[{i}]", f"duplicate member name {name!r}")
+        pairs.append((name, as_bool(on, f"self_collision.{name}")))
+    if not pairs:
+        raise ConfigError("self_collision", "an empty mapping: give a bool, or name at least one member")
+    return tuple(pairs)
+
+
 @dataclass(frozen=True, slots=True)
 class MujocoOptions:
-    self_collision: bool
+    """``self_collision``: whether a robot's parts collide with each other. A bool applies to every ``ParametricArm``; an
+    ``ExternalRobot`` keeps the collision filter of its own model. For a ``MultiRobot`` it may instead name members,
+    ``{"arm": True}``: a named member is set (an external one too, which then drops its model's own filter), an unnamed one
+    keeps its default (off for an arm, the model's own for an external robot). ``member_collision``: whether the members
+    of a ``MultiRobot`` collide with each other (default on; only for a ``MultiRobot``)."""
+
+    self_collision: bool | tuple[tuple[str, bool], ...]
+    member_collision: bool = True
 
     def __post_init__(self):
-        as_bool(self.self_collision, "self_collision")
+        object.__setattr__(self, "self_collision", check_self_collision(self.self_collision))
+        as_bool(self.member_collision, "member_collision")
+
+    @property
+    def self_collision_by_member(self) -> dict[str, bool]:
+        """The members named in ``self_collision`` (empty when it is a bool)."""
+        return {} if isinstance(self.self_collision, bool) else dict(self.self_collision)
 
     @classmethod
     def default(cls) -> "MujocoOptions":
@@ -32,11 +68,15 @@ class MujocoOptions:
         return cls(self_collision=False)
 
     def to_dict(self) -> dict[str, Any]:
-        return {f.name: getattr(self, f.name) for f in fields(self)}
+        sc = self.self_collision
+        d: dict[str, Any] = {"self_collision": sc if isinstance(sc, bool) else dict(sc)}
+        if not self.member_collision:  # written only when off: the hash of every config without it is unchanged
+            d["member_collision"] = False
+        return d
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "MujocoOptions":
-        check_keys(d, {f.name for f in fields(cls)}, "")
+        check_keys(d, {"self_collision"}, "", optional={"member_collision"})
         return cls(**d)
 
 

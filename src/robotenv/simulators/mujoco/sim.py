@@ -50,7 +50,34 @@ class BatchedSim:
         self._base_pos = T[:3, 3]
         q = np.asarray(self.iface.mount.quat, dtype=float)
         self._base_quat_inv = np.array([q[0], -q[1], -q[2], -q[3]]) / float(q @ q)
+        members = self.iface.members or ()
+        # Floating roots reset to their home pose: the robot's, or each member's.
+        self._roots = [(i.root_qpos_adr, i.home_root) for i in (self.iface, *(m for _, m in members)) if i.root_qpos_adr is not None]
+        self._members = {name: MemberView(self, name, iface) for name, iface in members}
         self.reset()
+
+    @property
+    def is_multi(self) -> bool:
+        """Whether the robot is a ``MultiRobot``: then each member has its own base (``member(name)``)."""
+        return bool(self._members)
+
+    def member(self, name: str) -> MemberView:
+        """The ``SimView`` of one member of a ``MultiRobot``: its interface, and frames relative to its own base."""
+        if not self._members:
+            raise KeyError("this robot is not a MultiRobot: it has no members")
+        if name not in self._members:
+            raise KeyError(f"no member {name!r}; the members are {list(self._members)}")
+        return self._members[name]
+
+    @property
+    def member_names(self) -> tuple[str, ...]:
+        return tuple(self._members)
+
+    def _single_base(self, what: str) -> None:
+        if self._members:
+            raise ValueError(
+                f"{what}: a MultiRobot has one base per member {list(self._members)}; use sim.member(name) for its frame"
+            )
 
     @property
     def control_dt(self) -> float:
@@ -75,9 +102,8 @@ class BatchedSim:
             if iface.reset_qpos is not None:  # an external robot: the model's own state first, the driven joints on top
                 d.qpos[:] = iface.reset_qpos
             d.qpos[iface.qpos_adr] = iface.home_qpos if qpos is None else qpos[i]
-            if iface.root_qpos_adr is not None:
-                a = iface.root_qpos_adr
-                d.qpos[a : a + 7] = [*iface.home_root.pos, *iface.home_root.quat]
+            for a, home in self._roots:
+                d.qpos[a : a + 7] = [*home.pos, *home.quat]
             if iface.held_ctrl is not None:
                 d.ctrl[:] = iface.held_ctrl
             if qvel is not None:
@@ -111,7 +137,13 @@ class BatchedSim:
 
     @property
     def gripper_opening(self) -> np.ndarray:
-        """The gap between the finger surfaces, ``(N, 1)`` metres (the sum of the two finger slides)."""
+        """The gap between the finger surfaces, ``(N, 1)`` metres (the sum of the two finger slides). For a ``MultiRobot``
+        ``(N, k)``: one column per member with a gripper, in member order."""
+        if self._members:
+            cols = [m.gripper_opening for m in self._members.values() if m.iface.has_gripper]
+            if not cols:
+                raise ValueError("no member has a gripper")
+            return np.concatenate(cols, axis=1)
         adr = self.iface.gripper_qpos_adr
         return np.stack([d.qpos[adr].sum(keepdims=True) for d in self.data])
 
@@ -125,6 +157,7 @@ class BatchedSim:
 
     def ee_pos_base(self) -> np.ndarray:
         """End-effector positions in the base frame, ``(N, 3)``."""
+        self._single_base("ee_pos_base")
         if self.iface.ee_site_id is None:
             raise ValueError("this robot has no end effector")
         world = np.stack([d.site_xpos[self.iface.ee_site_id] for d in self.data])
@@ -134,6 +167,7 @@ class BatchedSim:
 
     def base_frame(self) -> tuple[np.ndarray, np.ndarray]:
         """``(pos (3,), R (3, 3))`` of the robot's base in the world, float64."""
+        self._single_base("base_frame")
         return self._base_pos, self._base_R
 
     @staticmethod
@@ -144,6 +178,8 @@ class BatchedSim:
     def body_pose(self, body_id: int, frame: str = "world") -> tuple[torch.Tensor, torch.Tensor]:
         """Position ``(N, 3)`` and quaternion ``(N, 4)`` (w x y z) of a body, float32."""
         self._check_frame(frame)
+        if frame == "base":
+            self._single_base("frame 'base'")
         pos = np.stack([d.xpos[body_id] for d in self.data])
         quat = np.stack([d.xquat[body_id] for d in self.data])
         if frame == "base":
@@ -153,6 +189,8 @@ class BatchedSim:
     def site_pos(self, site_id: int, frame: str = "world") -> torch.Tensor:
         """``(N, 3)`` float32."""
         self._check_frame(frame)
+        if frame == "base":
+            self._single_base("frame 'base'")
         pos = np.stack([d.site_xpos[site_id] for d in self.data])
         if frame == "base":
             pos = (pos - self._base_pos) @ self._base_R
@@ -172,3 +210,74 @@ class BatchedSim:
     def host_data(self, env_index: int) -> mujoco.MjData:
         """The live ``MjData`` of one env. Read-only for the caller."""
         return self.data[env_index]
+
+
+class MemberView:
+    """The ``SimView`` of one member of a ``MultiRobot`` (``BatchedSim.member(name)``): ``iface`` is the member's (ids in
+    the combined model), and the frame ``"base"`` is the member's own base. State writes and ``host_data`` act on the
+    whole scene, as on the ``BatchedSim``."""
+
+    device = BatchedSim.device
+
+    def __init__(self, sim: BatchedSim, name: str, iface):
+        self.sim, self.name, self.iface = sim, name, iface
+        T = pose_to_matrix(iface.mount)
+        self._base_R, self._base_pos = T[:3, :3], T[:3, 3]
+        q = np.asarray(iface.mount.quat, dtype=float)
+        self._base_quat_inv = np.array([q[0], -q[1], -q[2], -q[3]]) / float(q @ q)
+
+    @property
+    def num_envs(self) -> int:
+        return self.sim.num_envs
+
+    @property
+    def model(self) -> mujoco.MjModel:
+        return self.sim.model
+
+    @property
+    def qpos(self) -> np.ndarray:
+        return np.stack([d.qpos[self.iface.qpos_adr] for d in self.sim.data])
+
+    @property
+    def qvel(self) -> np.ndarray:
+        return np.stack([d.qvel[self.iface.qvel_adr] for d in self.sim.data])
+
+    @property
+    def gripper_opening(self) -> np.ndarray:
+        adr = self.iface.gripper_qpos_adr
+        if adr is None:
+            raise ValueError(f"member {self.name!r} has no gripper")
+        return np.stack([d.qpos[adr].sum(keepdims=True) for d in self.sim.data])
+
+    def ee_pos_base(self) -> np.ndarray:
+        """The member's end effector in its base frame, ``(N, 3)``."""
+        if self.iface.ee_site_id is None:
+            raise ValueError(f"member {self.name!r} has no end effector")
+        world = np.stack([d.site_xpos[self.iface.ee_site_id] for d in self.sim.data])
+        return (world - self._base_pos) @ self._base_R
+
+    def base_frame(self) -> tuple[np.ndarray, np.ndarray]:
+        """``(pos (3,), R (3, 3))`` of the member's base in the world, float64."""
+        return self._base_pos, self._base_R
+
+    def body_pose(self, body_id: int, frame: str = "world") -> tuple[torch.Tensor, torch.Tensor]:
+        BatchedSim._check_frame(frame)
+        pos = np.stack([d.xpos[body_id] for d in self.sim.data])
+        quat = np.stack([d.xquat[body_id] for d in self.sim.data])
+        if frame == "base":
+            pos, quat = (pos - self._base_pos) @ self._base_R, _quat_mul(self._base_quat_inv, quat)
+        return torch.from_numpy(pos).to(torch.float32), torch.from_numpy(quat).to(torch.float32)
+
+    def site_pos(self, site_id: int, frame: str = "world") -> torch.Tensor:
+        BatchedSim._check_frame(frame)
+        pos = np.stack([d.site_xpos[site_id] for d in self.sim.data])
+        if frame == "base":
+            pos = (pos - self._base_pos) @ self._base_R
+        return torch.from_numpy(pos).to(torch.float32)
+
+    def write_qpos(self, adr: int, values, mask) -> None:
+        self.sim.write_qpos(adr, values, mask)
+
+    def host_data(self, env_index: int) -> mujoco.MjData:
+        return self.sim.host_data(env_index)
+

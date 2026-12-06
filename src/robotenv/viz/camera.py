@@ -51,7 +51,12 @@ def _parts(cfg):
 def workspace_points(cfg, n_samples: int = 512, seed: int = 0) -> np.ndarray:
     """World-frame points the camera should cover: base, floor under the base, end-effector samples over the
     joint ranges, the home pose, and the corners of a ``FixedBox`` target region. Uses its own random
-    generator, so it never touches an environment's random stream."""
+    generator, so it never touches an environment's random stream. A ``MultiRobot``: every member's points, each from its
+    own base."""
+    if type(getattr(cfg, "robot", None)).__name__ == "MultiRobot":
+        from ..simulators.base import member_configs
+
+        return np.concatenate([workspace_points(member, n_samples, seed) for _, member in member_configs(cfg)], axis=0)
     robot, region, mount = _parts(cfg)
     rng = np.random.default_rng(seed)
     T = np.eye(4) if mount is None else kin.pose_to_matrix(mount)

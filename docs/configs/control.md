@@ -86,6 +86,30 @@ fixed = ControlConfig("joint_pos_abs", FixedGains(kp=(4500.0, 4500.0, 3500.0), k
 assert fixed.to_dict()["gains"]["kind"] == "fixed" and fixed.gains.kp[2] == 3500.0     # per joint, as for an arm
 ```
 
+## Several robots: `MultiControl`
+
+A [`MultiRobot`](robot.md#multirobot-several-robots-in-one-environment) takes either one `ControlConfig`, which applies to every member (per-joint gains then
+cover all the joints, member by member), or a `MultiControl` with one `ControlConfig` per member, under the members' names and in their order. Each member is
+then driven in its own mode, with its own gains and `action_scale`: a wheeled base under velocity control next to an arm under position control.
+
+```python
+from robotenv.config import MultiControl, control_from_dict
+
+per_member = MultiControl({
+    "base": ControlConfig("joint_vel", NativeGains(), action_scale=0.5),
+    "arm": ControlConfig("joint_pos_delta", FixedGains(60.0, 6.0), action_scale=0.05),
+})
+assert per_member.names == ("base", "arm") and per_member["arm"].mode == "joint_pos_delta"
+assert control_from_dict(per_member.to_dict()) == per_member        # control_from_dict reads either form
+assert control_from_dict(delta.to_dict()) == delta
+```
+
+`EnvConfig` checks each member against its own control: the names and their order, per-joint gains against that member's joints (`control.arm.gains.kp`), and
+`NativeGains` against that member's actuators (`control.base.mode`). The builder writes it with `.control(per_member)`; when nothing in `control` is written,
+it resolves each member as if it were alone and uses a `MultiControl` only when the members' controls differ (native gains for an external member, the defaults for
+an arm). The action is one vector of per-member blocks, in member order: each member's joint commands, then its gripper opening if it has a gripper
+([the environment contract](../simulators.md#several-robots-on-the-cpu-simulator)).
+
 ## Errors
 
 ```python

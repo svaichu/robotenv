@@ -39,7 +39,7 @@ silently substituted. The sources of problems are:
 | `ee_pos_delta`, `ee_pose_delta` | not implemented | not implemented |
 | integrators | `euler`, `implicit`, `implicitfast`, `rk4` | the same |
 | `TwoFingerGripper` | built; one extra action dimension | **rejected** (`robot.gripper`) |
-| robot kinds | `parametric`, `external` | `parametric`, `external` |
+| robot kinds | `parametric`, `external`, `multi` (a [`MultiRobot`](configs/robot.md#multirobot-several-robots-in-one-environment)) | `parametric`, `external` (not yet `multi`) |
 | devices | `cpu` | `cuda:N` |
 
 What the capabilities list is what the parity tests have shown to match, not what the engine could conceivably do.
@@ -175,6 +175,25 @@ The robot provider's `MjSpec` is attached to the scene and driven by **its own a
   (the provider's check: "the model changed since this config was written"); an unknown joint, entry or keyframe; a free root without `home_root`, or `home_root` without one.
 - **Kinematics.** `robotenv.simulators.mujoco.external.MujocoKinematics` is the host-side oracle that a MuJoCo-based robot provider returns from `RobotProvider.kinematics`
   (`forward_ee_batch(q, base)` by `mj_kinematics`, `sample_joint_positions`), so `OwnReachable` targets and the camera framing of [viz](viz.md) work for external robots.
+### Several robots on the CPU simulator
+
+A [`MultiRobot`](configs/robot.md#multirobot-several-robots-in-one-environment) runs on the CPU simulator (`robotenv.simulators.mujoco.multi`):
+
+- **Build.** Each member is compiled exactly as it would be alone, with its base at its own mount (`world_mounts(cfg)`), then attached into the task's scene under the
+  prefix `<name>/`: `arm/joint_0`, `arm/ee`, `base/ext_wheel_l`. A robot camera is `arm/<camera>`. One robot keeps its unprefixed names.
+- **Action.** One vector of per-member blocks in member order: a member's joint commands in its own mode, scale and range ([`MultiControl`](configs/control.md#several-robots-multicontrol),
+  or one `ControlConfig` for all), then its gripper opening when it has a gripper. An external member's actuators that are not driven keep their keyframe control.
+- **Observation.** `proprio.qpos`, `qvel` and `effort` concatenate the members' driven joints in member order; `proprio.gripper` has one column per member with a
+  gripper. `env.interface.members` holds each member's interface (ids in the combined model) and `env.world_mounts` each base; `env.world_mount` is `None`.
+- **Reset.** Every floating root goes back to its home pose at its member's mount; reset noise and injected `qpos` cover the concatenated joints.
+- **Collisions.** One collision bit per member. Bit 0 is the scene's, so every robot geom that touched the scene still does; a member's `conaffinity` holds the other members'
+  bits when `member_collision` is on; self-collision is one more bit per member, or, for an external member that keeps its model's filter, the model's own bits moved to
+  private ones, which keeps exactly its model's pairs. 31 bits limit how many members (and model filters) fit; past that the build raises a `ConfigError`.
+  Applied to the members' attached copies only: one robot is built as before.
+- **Tasks.** A task runs a `MultiRobot` only when its provider sets `supports_multi_robot = True` (the `empty` provider does); every other task is rejected by
+  `make_env`. On the whole sim `base_frame()` and the frame `"base"` raise; `sim.member(name)` is the `SimView` of one member (its `iface`, its own base frame).
+- **Checks.** Each external member is validated as it would be alone; a problem is reported under `robot.<name>`.
+
 ## GPU MuJoCo Warp specifics
 
 - Needs the `warp` extra, an NVIDIA GPU, and `mujoco` and `mujoco-warp` of **one release** (otherwise `make_env` reports it).
@@ -255,4 +274,5 @@ family = cfg.sweep(paired={"sim.simulator": ["mujoco", "warp"], "sim.device": ["
 
 Tasks never reach into a simulator. They get a `SimView` (`robotenv.tasks.base`): `num_envs`, `device`, `iface`, `model` (editable only in `bind`), `base_frame()`, `body_pose()`,
 `site_pos()`, `write_qpos()` and `host_data()`. Both `BatchedSim` (CPU) and `WarpBatchedSim` implement it, which is why a provider lists the simulators it was tested on and nothing more.
+With a `MultiRobot` (CPU) there is one base per member: `sim.member(name)` and `sim.member_names` ([above](#several-robots-on-the-cpu-simulator)).
 How to write a task: [writing a provider](tasks/writing-a-provider.md).

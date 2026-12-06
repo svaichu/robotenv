@@ -15,7 +15,7 @@ from typing import Any, Mapping
 from .._canon import as_float, as_int, as_vector, check_keys, within
 from .._pretty import kv
 from ..errors import ConfigError
-from .mount import MobileMount, Mount, check_mount, mount_from_dict
+from .mount import MobileMount, Mount, MultiMount, check_mount, mount_from_dict
 from .providers import get_task_provider, known_task_ids, list_task_providers
 
 
@@ -83,14 +83,15 @@ class TaskConfig:
     ``mount`` places the robot base relative to the scene's mount frame (``TaskProvider.mount_frame(params)``):
     ``Mount(offset=Pose)`` for a fixed-base arm, ``MobileMount(spawn, heading)`` for a floating-base robot; the world
     pose is ``world_mount(cfg)``. The robot itself has no pose, so ``robot_hash`` identifies the embodiment alone.
-    Target regions are in the robot's base frame and follow the mount.
+    Target regions are in the robot's base frame and follow the mount. A ``MultiRobot`` takes a ``MultiMount``, one
+    mount per member (``world_mounts(cfg)``); it has no single base frame, so a goal task does not take one yet.
     """
 
     params: Any
     max_episode_steps: int
     success_tolerance: float | None
     target_region: TargetRegion | None
-    mount: Mount | MobileMount
+    mount: Mount | MobileMount | MultiMount
 
     def __post_init__(self):
         provider = getattr(self.params, "provider", None)
@@ -104,7 +105,7 @@ class TaskConfig:
         params_cls = _params_class(provider, name, "params", "params.name")
         if not isinstance(self.params, params_cls):
             raise ConfigError("params", f"task {self.id!r} requires {params_cls.__name__}")
-        check_mount(self.mount)
+        check_mount(self.mount, allow_multi=True)
         max_episode_steps = as_int(self.max_episode_steps, "max_episode_steps")
         if max_episode_steps < 1:
             raise ConfigError("max_episode_steps", "must be >= 1")
@@ -116,6 +117,12 @@ class TaskConfig:
             object.__setattr__(self, "success_tolerance", tol)
             if not isinstance(self.target_region, (FixedBox, OwnReachable)):
                 raise ConfigError("target_region", "expected FixedBox or OwnReachable")
+            if isinstance(self.mount, MultiMount):
+                raise ConfigError(
+                    "target_region",
+                    f"a target region is in one robot's base frame, so goal task {self.id!r} cannot run several robots "
+                    f"{list(self.mount.names)} yet",
+                )
         else:
             if self.success_tolerance is not None:
                 raise ConfigError(
