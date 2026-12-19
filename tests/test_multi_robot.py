@@ -405,6 +405,15 @@ def test_keywords_after_a_multi_control_start_from_the_default_control():
         BaseEnvConfig().control(two_controls(), mode="joint_pos_abs")
 
 
+def test_repr_shows_explicit_and_inferred_member_controls():
+    for cfg, source in [(BaseEnvConfig().control(two_controls()), "set"),
+                        (BaseEnvConfig().robot(multi()), "default (robot)")]:
+        text = repr(cfg)
+        assert f"  control  [{source}]\n    MultiControl" in text
+        assert "base:" in text and "arm:" in text
+        assert "MultiControl" in cfg._repr_html_()
+
+
 def test_explain_shows_a_multi_control_on_one_row():
     text = BaseEnvConfig().robot(MultiRobot({"base": rover("velocity"), "arm": arm()})).control(two_controls()).explain()
     row = next(line for line in text.splitlines() if line.lstrip().startswith("control "))

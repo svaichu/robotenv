@@ -635,8 +635,9 @@ class BaseEnvConfig:
         out = [f"BaseEnvConfig (defaults version {DEFAULTS_VERSION})"]
         for section in _SECTIONS:
             mine = [(p, v, s) for p, v, s in rows if p.split(".")[0] == section]
-            if section == "robot" and len(mine) == 1 and mine[0][0] == "robot":  # a ready robot prints itself
-                out += ["  robot  [set]", indent(repr(mine[0][1]), "    ")]
+            if len(mine) == 1 and mine[0][0] == section:  # a ready robot or a MultiControl
+                path, value, source = mine[0]
+                out += [f"  {path}  [{source}]", indent(repr(value), "    ")]
                 continue
             pairs = [(p.split(".", 1)[1], None if fmt(v) == "" else f"{fmt(v)}  [{s}]") for p, v, s in mine]
             out += [f"  {section}", *kv(pairs, prefix="    ")]
